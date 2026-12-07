@@ -1,0 +1,28 @@
+# Batch questions for a live trial. Edit to match the model you point at.
+# Mix plain questions (scope left open) with questions that name filters,
+# so the run shows how often Spotter adds scope you didn't ask for.
+What was total revenue?
+What was total revenue last year?
+Revenue by region
+Revenue by region last year
+Top 5 products by revenue
+Top 10 customers by revenue last quarter
+Revenue by month this year
+Revenue by product category
+Which region grew fastest?
+Revenue by sales rep
+Revenue by store
+Average order value by region
+Revenue by channel
+Revenue by country
+How many orders did we get last month?
+Revenue by customer segment
+Revenue by product and region
+Which products are declining?
+Revenue for the West region by quarter
+Units sold by product category last year
+Revenue by city
+Top 3 regions by revenue this year
+Revenue by payment type
+Revenue by day of week
+Why did revenue drop last month?

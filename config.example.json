@@ -1,0 +1,24 @@
+{
+  "data_source_id": "PUT-YOUR-MODEL-GUID-HERE",
+  "measures": [
+    "revenue"
+  ],
+  "unit_columns": [
+    "currency"
+  ],
+  "anchors": [
+    {
+      "measure": "revenue",
+      "filters": {
+        "year": "2025"
+      },
+      "value": 0,
+      "note": "a control total you trust, e.g. finance close"
+    }
+  ],
+  "treat_as_requested": [],
+  "scope_columns": [
+    "channel",
+    "region"
+  ]
+}

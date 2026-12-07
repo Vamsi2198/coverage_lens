@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: coverage-lens
+    runtime: python
+    plan: free
+    buildCommand: "echo no dependencies"
+    # Live-agent mode: real LLM + local SQL engine, no ThoughtSpot account needed.
+    startCommand: "python3 server.py --live-agent"
+    envVars:
+      # Free key from aistudio.google.com (works with Gmail). If unset or the
+      # quota is exhausted, the agent falls back to a deterministic offline
+      # provider, so the site always answers.
+      - key: GEMINI_API_KEY
+        sync: false
+      # PORT is injected by Render automatically; server.py binds it.
+
+# To deploy in ThoughtSpot mode instead (only if a real instance exists):
+#   startCommand: "python3 server.py"
+#   envVars: TS_HOST, TS_USERNAME, TS_PASSWORD (sync: false), TS_DATA_SOURCE_ID,
+#            LENS_CONFIG=config.json

@@ -1,0 +1,166 @@
+{
+  "started": "2026-12-07 11:06:44",
+  "checks": [
+    {
+      "check": "REST auth (token/full)",
+      "status": "PASS",
+      "detail": "token for demo",
+      "data": null
+    },
+    {
+      "check": "Instance release",
+      "status": "INFO",
+      "detail": "mock-26.10.0.cl",
+      "data": {
+        "release_version": "mock-26.10.0.cl",
+        "type": "MOCK"
+      }
+    },
+    {
+      "check": "MCP tools @ pinned 2026-05-01",
+      "status": "PASS",
+      "detail": "Spotter 3 tools: check_connectivity, create_analysis_session, create_dashboard, get_session_updates, list_orgs, search_objects, send_session_message, switch_org",
+      "data": {
+        "server": {
+          "name": "mock-thoughtspot-spotter3",
+          "version": "2026-05-01"
+        },
+        "tools": [
+          "check_connectivity",
+          "create_analysis_session",
+          "create_dashboard",
+          "get_session_updates",
+          "list_orgs",
+          "search_objects",
+          "send_session_message",
+          "switch_org"
+        ]
+      }
+    },
+    {
+      "check": "MCP tools @ latest",
+      "status": "PASS",
+      "detail": "Spotter 3 tools: check_connectivity, create_analysis_session, create_dashboard, get_session_updates, list_orgs, search_objects, send_session_message, switch_org",
+      "data": {
+        "server": {
+          "name": "mock-thoughtspot-spotter3",
+          "version": "2026-05-01"
+        },
+        "tools": [
+          "check_connectivity",
+          "create_analysis_session",
+          "create_dashboard",
+          "get_session_updates",
+          "list_orgs",
+          "search_objects",
+          "send_session_message",
+          "switch_org"
+        ]
+      }
+    },
+    {
+      "check": "MCP tools @ unpinned",
+      "status": "PASS",
+      "detail": "Spotter 3 tools: check_connectivity, create_analysis_session, create_dashboard, get_session_updates, list_orgs, search_objects, send_session_message, switch_org",
+      "data": {
+        "server": {
+          "name": "mock-thoughtspot-spotter3",
+          "version": "2026-05-01"
+        },
+        "tools": [
+          "check_connectivity",
+          "create_analysis_session",
+          "create_dashboard",
+          "get_session_updates",
+          "list_orgs",
+          "search_objects",
+          "send_session_message",
+          "switch_org"
+        ]
+      }
+    },
+    {
+      "check": "check_connectivity",
+      "status": "PASS",
+      "detail": "{\"success\": true}",
+      "data": null
+    },
+    {
+      "check": "Spotter answer (raw stream)",
+      "status": "PASS",
+      "detail": "1 answer(s), 2 steps, 0.2s; tokens: [revenue] [region] [year] = '2025' [channel] = 'online'",
+      "data": {
+        "narration": "Revenue by region in 2025: the leaders are West (7,578,940), North (6,578,893), East (4,094,670). 4 groups in all.",
+        "fields_seen": [
+          "ambiguous_phrases",
+          "answer_id",
+          "code",
+          "content",
+          "format",
+          "gen_no",
+          "group_id",
+          "id",
+          "metadata",
+          "query_intent",
+          "sage_query",
+          "session_id",
+          "sub_queries",
+          "title",
+          "tool_name",
+          "tool_title",
+          "type",
+          "warning_details",
+          "worksheet_id"
+        ],
+        "warnings": [],
+        "ambiguous_phrases": [],
+        "timed_out": false
+      }
+    },
+    {
+      "check": "Spotter answer (default stream)",
+      "status": "PASS",
+      "detail": "1 answer(s), 2 steps, 0.1s; tokens: [revenue] [region] [year] = '2025' [channel] = 'online'",
+      "data": {
+        "narration": "Revenue by region in 2025: the leaders are West (7,578,940), North (6,578,893), East (4,094,670). 4 groups in all.",
+        "fields_seen": [
+          "answer_data_source_id",
+          "answer_id",
+          "answer_query",
+          "answer_title",
+          "iframe_url",
+          "is_thinking",
+          "text",
+          "type"
+        ],
+        "warnings": [],
+        "ambiguous_phrases": [],
+        "timed_out": false
+      }
+    },
+    {
+      "check": "Search tokens travel in the MCP payload",
+      "status": "PASS",
+      "detail": "[revenue] [region] [year] = '2025' [channel] = 'online'",
+      "data": null
+    },
+    {
+      "check": "searchdata reproduces the answer",
+      "status": "PASS",
+      "detail": "4 rows, columns ['Region', 'Total Revenue'], truncated=False",
+      "data": null
+    },
+    {
+      "check": "TML export of the model",
+      "status": "PASS",
+      "detail": "mock-retail-model",
+      "data": null
+    },
+    {
+      "check": "Spotter version selector",
+      "status": "INFO",
+      "detail": "Docs say new instances default to Spotter 3 and admins can switch versions. Confirm in the UI's Spotter version setting before naming the version in a demo.",
+      "data": null
+    }
+  ]
+}

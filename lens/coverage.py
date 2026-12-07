@@ -1,0 +1,288 @@
+"""Coverage accounting for one Spotter answer.
+
+The question: of the population the user asked about, how much is
+reflected in the answer, what was left out and why, and was each gap
+disclosed in the narration a relay host (Claude, ChatGPT) passes on?
+
+Partitions (shares of the scoped denominator, summing to 100%):
+  VERIFIED      included in the answer, and the scope total reconciles
+                to an external control total (anchor)
+  OBSERVED      included in the answer, measured by the query engine,
+                but no external anchor to reconcile against
+  EXCLUDED      left out, with a named cause
+  INCONCLUSIVE  can't be accounted for, with a named cause
+
+Coverage is not correctness. Semantic checks (fan-out, mixed units) sit
+beside the partitions and can demote included value to INCONCLUSIVE, but
+they don't pretend to grade the answer.
+
+Every number here comes from searchdata (deterministic). No LLM call.
+"""
+from dataclasses import dataclass, field, asdict
+
+from . import tokens as tk
+from .rest import RestError
+
+TOL = 0.005  # 0.5% of the denominator
+
+
+@dataclass
+class Slice:
+    partition: str
+    share: float
+    value: float
+    cause: str = ""
+    detail: str = ""
+    in_payload: bool = None      # visible in the MCP answer payload (tokens / warnings)
+    in_narration: bool = None    # mentioned in the text a relay host reads
+
+
+@dataclass
+class Report:
+    question: str
+    answer_title: str = ""
+    answer_query: str = ""
+    narration: str = ""
+    measure: str = ""
+    denominator_query: str = ""
+    denominator_value: float = None
+    requested_filters: list = field(default_factory=list)
+    unrequested_filters: list = field(default_factory=list)
+    slices: list = field(default_factory=list)
+    checks: list = field(default_factory=list)
+    spotter_warnings: list = field(default_factory=list)
+    probes: list = field(default_factory=list)
+    status: str = "ok"
+
+    def partition_totals(self):
+        out = {"VERIFIED": 0.0, "OBSERVED": 0.0, "EXCLUDED": 0.0, "INCONCLUSIVE": 0.0}
+        for s in self.slices:
+            out[s.partition] += s.share
+        return out
+
+    def silent_excluded_share(self):
+        return sum(s.share for s in self.slices if s.partition == "EXCLUDED" and not s.in_narration)
+
+    def to_dict(self):
+        d = asdict(self)
+        d["partitions"] = self.partition_totals()
+        d["silent_excluded_share"] = self.silent_excluded_share()
+        return d
+
+
+class Prober:
+    """Runs and logs every probe query so the report shows its own work."""
+
+    def __init__(self, rest, ds, log):
+        self.rest, self.ds, self.log = rest, ds, log
+
+    def run(self, purpose, query):
+        try:
+            res = self.rest.searchdata(query, self.ds)
+            self.log.append({"purpose": purpose, "query": query, "rows": len(res.rows),
+                             "truncated": res.truncated})
+            return res
+        except RestError as e:
+            self.log.append({"purpose": purpose, "query": query, "error": str(e)})
+            raise
+
+
+def _pick_measure(result, toks, measures_hint):
+    numeric = result.numeric_columns()
+    col_tokens = [t for t in toks if t.kind == "column"]
+    hint = {m.lower() for m in (measures_hint or [])}
+    for t in col_tokens:
+        if hint and t.column.lower() not in hint:
+            continue
+        for c in numeric:
+            if t.column.lower() in c.lower():
+                return t, c
+    if numeric and col_tokens:
+        return None, None
+    return None, None
+
+
+def _mentions(narration, *needles):
+    n = (narration or "").lower()
+    return any(x and x.lower() in n for x in needles)
+
+
+def assess(question, answer, narration, rest, config=None):
+    config = config or {}
+    rep = Report(question=question, answer_title=answer.title, answer_query=answer.query,
+                 narration=narration, spotter_warnings=list(answer.warnings or []))
+    if not answer.query:
+        rep.status = "no_answer_query"
+        rep.slices.append(Slice("INCONCLUSIVE", 1.0, 0.0, "NO_ANSWER_QUERY",
+                                "Spotter returned no search tokens to reproduce."))
+        return rep
+    ds = answer.data_source_id or config.get("data_source_id")
+    pr = Prober(rest, ds, rep.probes)
+    toks = tk.parse(answer.query)
+
+    try:
+        A = pr.run("reproduce the answer", answer.query)
+    except RestError as e:
+        rep.status = "probe_failed"
+        rep.slices.append(Slice("INCONCLUSIVE", 1.0, 0.0, "PROBE_FAILED", str(e)))
+        return rep
+
+    m_tok, m_col = _pick_measure(A, toks, config.get("measures"))
+    if not m_tok:
+        rep.status = "no_measure"
+        rep.slices.append(Slice("INCONCLUSIVE", 1.0, 0.0, "NO_ADDITIVE_MEASURE",
+                                "No summable measure in the answer, so there is no denominator to report."))
+        return rep
+    rep.measure = m_tok.column
+
+    overrides = {o.lower() for o in config.get("treat_as_requested", [])}
+    filters = [t for t in toks if t.is_filter]
+    req = [t for t in filters if tk.named_in_question(t, question) or t.text.lower() in overrides]
+    unreq = [t for t in filters if t not in req]
+    rep.requested_filters = [t.text for t in req]
+    rep.unrequested_filters = [t.text for t in unreq]
+    attrs = [t for t in toks if t.kind == "column" and t is not m_tok]
+    top = next((t for t in toks if t.kind == "top"), None)
+
+    def total(purpose, extra):
+        q = tk.join([m_tok] + extra)
+        res = pr.run(purpose, q)
+        col = next((c for c in res.numeric_columns() if m_tok.column.lower() in c.lower()), None)
+        return (res.total(col) if col else 0.0), q
+
+    try:
+        S, s_query = total("denominator: filters named in the question", req)
+        T, _ = total("answer filters, no grouping", req + unreq)
+    except RestError as e:
+        rep.status = "probe_failed"
+        rep.slices.append(Slice("INCONCLUSIVE", 1.0, 0.0, "PROBE_FAILED", str(e)))
+        return rep
+    rep.denominator_query, rep.denominator_value = s_query, S
+    G = A.total(m_col)
+
+    if abs(S) < 1e-9:
+        rep.slices.append(Slice("INCONCLUSIVE", 1.0, 0.0, "ZERO_DENOMINATOR",
+                                "The scoped population sums to zero."))
+        return rep
+    share = lambda v: v / S
+
+    # ---- semantic checks (can demote included value) -------------------
+    demote = None
+    if G > T + TOL * abs(S):
+        over = G - T
+        rep.checks.append({"check": "FANOUT_SUSPECTED", "severity": "high",
+                           "detail": f"Grouped rows sum to {G:,.0f} but the ungrouped total is {T:,.0f}. "
+                                     f"A join is likely duplicating rows; the answer overstates by {over:,.0f}."})
+        demote = "FANOUT_SUSPECTED"
+    for ucol in config.get("unit_columns", []):
+        if any(a.column.lower() == ucol.lower() for a in attrs):
+            continue
+        try:
+            res = pr.run(f"unit check: distinct {ucol}", tk.join(
+                [tk.Token("column", f"[{ucol}]", ucol), m_tok] + req + unreq))
+            i = next((k for k, c in enumerate(res.columns) if ucol.lower() in c.lower()), None)
+            vals = sorted({str(r[i]) for r in res.rows if i is not None and r[i] is not None})
+            if len(vals) > 1:
+                # Flag, don't demote: units are a correctness problem, not a coverage one.
+                rep.checks.append({"check": "MIXED_UNITS", "severity": "high",
+                                   "detail": f"{m_tok.column} sums across {len(vals)} values of {ucol} "
+                                             f"({', '.join(vals[:5])}) without converting.",
+                                   "in_narration": _mentions(narration, *vals)})
+        except RestError:
+            rep.checks.append({"check": "UNIT_CHECK_FAILED", "severity": "low", "detail": ucol})
+    # The opposite failure: the question named a value, Spotter applied no filter for it,
+    # so the answer (and our denominator, built from its tokens) covers more than was asked.
+    q_words = " " + " ".join(tk._norm_words(question)) + " "
+    filtered_cols = {f.column.lower() for f in filters if f.column}
+    for scol in config.get("scope_columns", []):
+        if scol.lower() in filtered_cols:
+            continue
+        try:
+            res = pr.run(f"scope check: values of {scol}", f"[{scol}]")
+            vals = {str(r[0]) for r in res.rows if r and r[0] not in (None, "")}
+        except RestError:
+            continue
+        named = [v for v in vals if (" " + " ".join(tk._norm_words(v)) + " ") in q_words]
+        if named:
+            rep.checks.append({"check": "NAMED_SCOPE_NOT_APPLIED", "severity": "high",
+                               "detail": f"The question names {scol} '{named[0]}' but the answer has no {scol} filter, "
+                                         f"so it covers more than was asked."})
+            demote = demote or "NAMED_SCOPE_NOT_APPLIED"
+    if answer.ambiguous_phrases:
+        rep.checks.append({"check": "AMBIGUOUS_PHRASES", "severity": "medium",
+                           "detail": ", ".join(map(str, answer.ambiguous_phrases))})
+
+    # ---- included -------------------------------------------------------
+    included = min(G, T) if demote == "FANOUT_SUSPECTED" else G
+    anchor = _match_anchor(config.get("anchors", []), m_tok.column, req)
+    if demote:
+        rep.slices.append(Slice("INCONCLUSIVE", share(included), included, demote,
+                                "Included in the answer, but a semantic check failed, so its value can't be trusted as shown."))
+    elif anchor is not None:
+        if abs(anchor - S) <= TOL * abs(S):
+            rep.slices.append(Slice("VERIFIED", share(included), included, "ANCHOR_RECONCILED",
+                                    f"Scope total reconciles to control total {anchor:,.0f}."))
+        else:
+            rep.slices.append(Slice("INCONCLUSIVE", share(included), included, "ANCHOR_MISMATCH",
+                                    f"Scope total {S:,.0f} vs control total {anchor:,.0f}."))
+    else:
+        rep.slices.append(Slice("OBSERVED", share(included), included, "NO_ANCHOR",
+                                "Measured by the query engine; no control total to reconcile against."))
+
+    # ---- excluded by filters the question didn't name -------------------
+    U = S - T
+    if abs(U) > TOL * abs(S) and unreq:
+        parts = []
+        for f in unreq:
+            v, _ = total(f"isolate unrequested filter {f.text}", req + [f])
+            parts.append((f, max(S - v, 0.0)))
+        tot = sum(p for _, p in parts) or 1.0
+        for f, p in parts:
+            v = U * p / tot
+            if abs(v) <= TOL * abs(S):
+                continue
+            rep.slices.append(Slice(
+                "EXCLUDED", share(v), v, "UNREQUESTED_FILTER",
+                f"Spotter applied {f.text}; the question didn't name it.",
+                in_payload=True, in_narration=_mentions(narration, f.value)))
+
+    # ---- gap between filtered total and what the answer shows -----------
+    D = T - G
+    if D > TOL * abs(S):
+        if A.truncated:
+            cause, det = "ROW_LIMIT", f"Answer returned {len(A.rows)} rows; more exist."
+            payload = bool(answer.warnings)
+            narr = _mentions(narration, "partial", "limit", "truncat", "subset", "first ")
+        elif top:
+            cause, det = "TOP_N_CUTOFF", f"{top.text} keeps only the leading groups."
+            payload, narr = True, _mentions(narration, "top", top.value)
+        elif attrs:
+            names = ", ".join(a.column for a in attrs)
+            cause = "NULL_OR_UNMATCHED_GROUP_KEY"
+            det = f"Rows with no value for {names} (null, or no match in the join) drop out of the grouping."
+            payload = False
+            narr = _mentions(narration, "null", "missing", "unknown", "unassigned", "no " + attrs[0].column.lower())
+        else:
+            cause, det, payload, narr = "UNEXPLAINED_GAP", "Gap between filtered total and answer.", False, False
+        part = "EXCLUDED" if cause != "UNEXPLAINED_GAP" else "INCONCLUSIVE"
+        if cause == "TOP_N_CUTOFF" and "top" in question.lower():
+            narr = True  # the user asked for a cutoff; that's scope, not a silent drop
+        rep.slices.append(Slice(part, share(D), D, cause, det, in_payload=payload, in_narration=narr))
+
+    # ---- residual -------------------------------------------------------
+    resid = 1.0 - sum(s.share for s in rep.slices)
+    if abs(resid) > TOL:
+        rep.slices.append(Slice("INCONCLUSIVE", resid, resid * S, "UNEXPLAINED_RESIDUAL",
+                                "Shares don't close; probes disagree with each other."))
+    return rep
+
+
+def _match_anchor(anchors, measure, req_filters):
+    want = {(t.column.lower(), t.value.lower()) for t in req_filters if t.column}
+    for a in anchors:
+        if a.get("measure", "").lower() != measure.lower():
+            continue
+        have = {(k.lower(), str(v).lower()) for k, v in (a.get("filters") or {}).items()}
+        if have == want:
+            return float(a["value"])
+    return None

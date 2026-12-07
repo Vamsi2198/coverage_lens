@@ -1,0 +1,26 @@
+# Batch questions for the seeded (planted-flaw) dataset
+What was revenue by region?
+Revenue by region in 2025 across all channels
+Online revenue by region in 2025
+Revenue by store manager in 2025
+Revenue by store manager in 2024
+Top 5 products by revenue in 2025
+Top 10 products by revenue in 2024
+Which products sold the most in 2025?
+Revenue by order
+Total revenue in 2025
+Total revenue in 2024
+What was total revenue?
+Revenue by channel in 2025
+Revenue by channel
+How did the West region do in 2025?
+Revenue by region in 2024
+Online revenue by region in 2024
+Show revenue by store manager
+Top 3 products by revenue
+Revenue by region for store sales in 2025
+Revenue by channel in 2024
+Total online revenue in 2025
+Revenue by region last year
+Which region had the highest revenue?
+Revenue split by channel and region

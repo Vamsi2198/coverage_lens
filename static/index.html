@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coverage Lens</title>
+<style>
+:root{
+  --bg:#f6f5f1; --panel:#ffffff; --ink:#1d1d1b; --muted:#6b6a64; --line:#e3e1da;
+  --verified:#2f7d4f; --observed:#3b6ea8; --excluded:#c27a12; --inconclusive:#8a8780;
+  --silent:#b3261e; --chip:#efede6; --accent:#1d1d1b;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#141412; --panel:#1d1d1a; --ink:#ecebe6; --muted:#9c9a92; --line:#2e2d29;
+    --verified:#5bb383; --observed:#6d9fd6; --excluded:#e0a240; --inconclusive:#77756e;
+    --silent:#ef6a5f; --chip:#28271f; --accent:#ecebe6; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,"Segoe UI",Inter,Roboto,sans-serif}
+header{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;padding:20px 24px 12px;border-bottom:1px solid var(--line)}
+h1{font-size:20px;margin:0;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:13px}
+.badge{font:600 11px/1 var(--mono);padding:5px 7px;border-radius:4px;background:var(--chip);color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.badge.mock{background:#c27a1222;color:var(--excluded)}
+.badge.live{background:#2f7d4f22;color:var(--verified)}
+nav{display:flex;gap:4px;padding:0 24px;border-bottom:1px solid var(--line)}
+nav button{all:unset;cursor:pointer;padding:12px 14px;color:var(--muted);border-bottom:2px solid transparent;font-weight:600}
+nav button.on{color:var(--ink);border-color:var(--accent)}
+main{max-width:1080px;margin:0 auto;padding:20px 24px 80px}
+.ask{display:flex;gap:8px}
+input[type=text],textarea{flex:1;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:11px 13px;width:100%}
+textarea{min-height:220px;font:13px/1.6 var(--mono)}
+.btn{all:unset;cursor:pointer;background:var(--accent);color:var(--bg);font-weight:600;padding:11px 18px;border-radius:8px;white-space:nowrap}
+.btn[disabled]{opacity:.45;cursor:default}
+.examples{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 18px}
+.examples button{all:unset;cursor:pointer;font-size:12.5px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+.examples button:hover{color:var(--ink)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;margin-top:16px}
+.label{font:600 11px/1 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:0 0 10px}
+.relay{border-left:3px solid var(--line);padding:2px 0 2px 14px;font-size:16px}
+.tokens{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.tok{font:12.5px/1 var(--mono);padding:6px 8px;border-radius:5px;background:var(--chip)}
+.tok.unreq{background:#c27a1222;color:var(--excluded);outline:1px dashed var(--excluded)}
+.headline{font-size:28px;font-weight:700;letter-spacing:-.02em;margin:4px 0 2px}
+.denom{color:var(--muted);font-size:13.5px}
+.denom code{font-family:var(--mono);color:var(--ink)}
+.bar{display:flex;height:22px;border-radius:6px;overflow:hidden;margin:16px 0 8px;background:var(--chip)}
+.bar div{height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.p-VERIFIED{background:var(--verified)} .p-OBSERVED{background:var(--observed)}
+.p-EXCLUDED{background:var(--excluded)}
+.p-INCONCLUSIVE{background:repeating-linear-gradient(45deg,var(--inconclusive) 0 4px,transparent 4px 7px);background-color:#8a878055}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;font:600 11px/1 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.05em;padding:8px 8px;border-bottom:1px solid var(--line)}
+td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.cause{font:600 12px/1.3 var(--mono)}
+.pill{display:inline-block;font:600 11px/1 var(--mono);padding:4px 6px;border-radius:4px;white-space:nowrap}
+.pill.yes{background:#2f7d4f22;color:var(--verified)}
+.pill.no{background:#b3261e1f;color:var(--silent)}
+.pill.na{color:var(--muted)}
+.check{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.check:last-child{border:0}
+.sev{font:600 11px/1 var(--mono);padding:4px 6px;border-radius:4px;height:fit-content}
+.sev.high{background:#b3261e1f;color:var(--silent)} .sev.medium{background:#c27a1222;color:var(--excluded)} .sev.low{background:var(--chip);color:var(--muted)}
+details{margin-top:14px} summary{cursor:pointer;color:var(--muted);font-size:13px}
+pre{font:12px/1.55 var(--mono);background:var(--chip);padding:12px;border-radius:8px;overflow:auto;white-space:pre-wrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.stat .v{font-size:26px;font-weight:700;letter-spacing:-.02em}
+.stat .k{color:var(--muted);font-size:12.5px}
+.hist{display:flex;align-items:flex-end;gap:6px;height:120px;margin-top:8px}
+.hist div{flex:1;background:var(--observed);border-radius:3px 3px 0 0;position:relative;min-height:2px}
+.hist span{position:absolute;bottom:-20px;left:0;right:0;text-align:center;font:10.5px var(--mono);color:var(--muted)}
+.hist b{position:absolute;top:-17px;left:0;right:0;text-align:center;font:600 11px var(--mono)}
+.mini{display:flex;height:8px;border-radius:3px;overflow:hidden;width:140px;background:var(--chip)}
+.rowq{cursor:pointer} .rowq:hover td{background:var(--chip)}
+.err{color:var(--silent);font-family:var(--mono);font-size:13px}
+.hidden{display:none}
+.spin{color:var(--muted);font-size:13px;margin-top:14px}
+@media (max-width:640px){ .ask{flex-direction:column} .headline{font-size:23px} .slices td:nth-child(4),.slices th:nth-child(4){display:none} }
+.scroll{overflow-x:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>Coverage Lens</h1>
+  <span class="sub">How much of what you asked about is in Spotter's answer, and what it left out</span>
+  <span id="mode" class="badge">…</span>
+</header>
+<nav><button class="on" data-tab="one">Ask</button><button data-tab="batch">Batch</button></nav>
+<main>
+  <section id="tab-one">
+    <div class="ask">
+      <input id="q" type="text" placeholder="Ask Spotter a question" autocomplete="off">
+      <button id="go" class="btn">Ask</button>
+    </div>
+    <div class="examples" id="ex"></div>
+    <div id="out"></div>
+  </section>
+  <section id="tab-batch" class="hidden">
+    <p class="sub">One question per line. Each one runs through Spotter, then through the same coverage probes.</p>
+    <textarea id="qs"></textarea>
+    <div style="margin-top:10px;display:flex;gap:10px;align-items:center">
+      <button id="run" class="btn">Run batch</button><span id="prog" class="sub"></span>
+    </div>
+    <div id="bout"></div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const pct = v => (v*100).toFixed(v*100 < 10 && v > 0 ? 1 : 0) + "%";
+const big = v => Math.abs(v) >= 1e6 ? (v/1e6).toFixed(1)+"M" : Math.abs(v) >= 1e3 ? (v/1e3).toFixed(1)+"K" : v.toFixed(0);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ORDER = ["VERIFIED","OBSERVED","EXCLUDED","INCONCLUSIVE"];
+const pill = v => v === true ? '<span class="pill yes">yes</span>' : v === false ? '<span class="pill no">silent</span>' : '<span class="pill na">—</span>';
+
+fetch("/api/health").then(r=>r.json()).then(h=>{
+  const m=$("#mode");
+  m.textContent = h.mode === "mock" ? "mock instance · seeded data"
+    : h.mode === "live-agent" ? "live agent · local engine · seeded data"
+    : "thoughtspot · " + h.host;
+  m.className = "badge " + (h.mode === "mock" ? "mock" : "live");
+});
+fetch("/api/questions").then(r=>r.json()).then(d=>{
+  $("#qs").value = d.questions.join("\n");
+  d.questions.slice(0,5).forEach(q=>{ const b=document.createElement("button"); b.textContent=q; b.onclick=()=>{$("#q").value=q; ask();}; $("#ex").append(b); });
+});
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on", x===b));
+  $("#tab-one").classList.toggle("hidden", b.dataset.tab!=="one");
+  $("#tab-batch").classList.toggle("hidden", b.dataset.tab!=="batch");
+});
+$("#go").onclick = ask; $("#q").onkeydown = e => { if (e.key==="Enter") ask(); };
+
+async function ask(){
+  const q = $("#q").value.trim(); if(!q) return;
+  $("#go").disabled = true; $("#out").innerHTML = '<p class="spin">Asking Spotter, then running the denominator probes…</p>';
+  try{
+    const r = await fetch("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q})});
+    const d = await r.json();
+    $("#out").innerHTML = d.error ? `<p class="err">${esc(d.error)}</p>` : render(d);
+  }catch(e){ $("#out").innerHTML = `<p class="err">${esc(e)}</p>`; }
+  $("#go").disabled = false;
+}
+
+function bar(parts){
+  return `<div class="bar">${ORDER.map(p=>parts[p]>0.0005?`<div class="p-${p}" style="width:${Math.min(parts[p],1)*100}%" title="${p} ${pct(parts[p])}"></div>`:"").join("")}</div>`;
+}
+
+function render(d){
+  if(!d.partitions) return `<div class="card"><p class="label">No coverage</p><p>${esc(d.status)}: ${esc(d.narration||d.error||"")}</p></div>`;
+  const P = d.partitions;
+  const DEMOTED = ["FANOUT_SUSPECTED","NAMED_SCOPE_NOT_APPLIED"];
+  const untrusted = d.slices.filter(s=>s.partition==="INCONCLUSIVE" && DEMOTED.includes(s.cause)).reduce((a,s)=>a+s.share,0);
+  const inc = P.VERIFIED + P.OBSERVED + untrusted;
+  const unreq = new Set(d.unrequested_filters);
+  const toks = (d.answer_query.match(/top\s+\d+|\[[^\]]+\](?:\s*(?:!=|>=|<=|=|>|<)\s*(?:'[^']*'|-?\d+(?:\.\d+)?)|\.(?:'[^']*'|\w+))?|'[^']*'/gi) || []);
+  const reqText = d.requested_filters.length ? d.requested_filters.map(f=>`<code>${esc(f)}</code>`).join(" ") : "none";
+  const silent = d.silent_excluded_share;
+  return `
+  <div class="card">
+    <p class="label">What a relay host receives as text</p>
+    <div class="relay">${esc(d.narration)}</div>
+    <div class="tokens">${toks.map(t=>`<span class="tok ${unreq.has(t.trim())?"unreq":""}" title="${unreq.has(t.trim())?"Not named in your question":""}">${esc(t)}</span>`).join("")}</div>
+  </div>
+  <div class="card">
+    <p class="label">Coverage of the population you asked about</p>
+    <div class="headline">${pct(inc)} reflected${untrusted>0.0005?` <span style="color:var(--muted);font-weight:500">(${pct(untrusted)} untrusted)</span>`:""} · ${pct(P.EXCLUDED)} excluded${silent>0.005?` · <span style="color:var(--silent)">${pct(silent)} silently</span>`:""}</div>
+    <div class="denom">Denominator: <code>${esc(d.denominator_query)}</code> = ${big(d.denominator_value)} · filters named in your question: ${reqText}</div>
+    ${bar(P)}
+    <div class="legend">${ORDER.map(p=>`<span><i class="p-${p}"></i>${p.toLowerCase()} ${pct(P[p])}</span>`).join("")}</div>
+    <div class="scroll"><table class="slices" style="margin-top:16px">
+      <tr><th>Partition</th><th class="num">Share</th><th>Cause</th><th>Detail</th><th>In payload</th><th>In narration</th></tr>
+      ${d.slices.map(s=>`<tr><td><span class="pill" style="background:transparent;padding:0"><i class="p-${s.partition}" style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px"></i>${s.partition.toLowerCase()}</span></td>
+        <td class="num">${pct(s.share)}</td><td class="cause">${esc(s.cause)}</td><td>${esc(s.detail)}</td><td>${pill(s.in_payload)}</td><td>${pill(s.in_narration)}</td></tr>`).join("")}
+    </table></div>
+  </div>
+  ${d.checks.length?`<div class="card"><p class="label">Semantic checks · coverage is not correctness</p>${d.checks.map(c=>`<div class="check"><span class="sev ${c.severity}">${c.severity}</span><div><div class="cause">${esc(c.check)}</div><div>${esc(c.detail)}${c.in_narration===false?' <span class="pill no">not in narration</span>':""}</div></div></div>`).join("")}</div>`:""}
+  <div class="card">
+    <details><summary>Probes run (${d.probes.length}) — every number above comes from these, no LLM involved</summary>
+      <table>${d.probes.map(p=>`<tr><td>${esc(p.purpose)}</td><td><code style="font-family:var(--mono);font-size:12px">${esc(p.query)}</code></td><td class="num">${p.error?`<span class="err">${esc(p.error)}</span>`:p.rows+" rows"+(p.truncated?" (truncated)":"")}</td></tr>`).join("")}</table>
+    </details>
+    <details><summary>Spotter's steps (${d.steps.length}) · ${d.elapsed_s}s</summary><pre>${esc(d.steps.join("\n"))}</pre></details>
+  </div>`;
+}
+
+$("#run").onclick = async () => {
+  const qs = $("#qs").value.split("\n").map(s=>s.trim()).filter(s=>s && !s.startsWith("#"));
+  if(!qs.length) return;
+  $("#run").disabled = true; $("#bout").innerHTML = "";
+  const {job} = await (await fetch("/api/batch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({questions:qs})})).json();
+  const tick = async () => {
+    const j = await (await fetch("/api/batch/"+job)).json();
+    $("#prog").textContent = `${j.results.length} of ${j.total}`;
+    if(j.done){ $("#run").disabled = false; $("#bout").innerHTML = renderBatch(j); return; }
+    setTimeout(tick, 700);
+  };
+  tick();
+};
+
+function renderBatch(j){
+  window.__lastJob = j;
+  const s = j.summary, rows = j.results;
+  const h = s.coverage_histogram, keys = ["0-10%","10-20%","20-30%","30-40%","40-50%","50-60%","60-70%","70-80%","80-90%","90-100%"];
+  const max = Math.max(1,...keys.map(k=>h[k]||0));
+  const causes = Object.entries(s.cause_counts);
+  return `
+  <div class="card"><div class="grid">
+    <div class="stat"><div class="v">${s.scored}/${s.asked}</div><div class="k">answers scored</div></div>
+    <div class="stat"><div class="v">${s.median_included==null?"—":pct(s.median_included)}</div><div class="k">median share reflected</div></div>
+    <div class="stat"><div class="v">${s.full_coverage_answers}</div><div class="k">answers at full coverage</div></div>
+    <div class="stat"><div class="v" style="color:var(--silent)">${s.answers_with_silent_exclusion}</div><div class="k">answers with a silent exclusion</div></div>
+  </div></div>
+  <div class="card"><p class="label">Distribution · share of the asked-about population each answer reflects</p>
+    <div class="hist" style="margin-bottom:26px">${keys.map(k=>`<div style="height:${(h[k]||0)/max*100}%"><b>${h[k]||""}</b><span>${k.split("-")[0]}</span></div>`).join("")}</div>
+  </div>
+  <div class="card"><p class="label">Failure taxonomy · why value fell outside the answer</p>
+    <table><tr><th>Cause</th><th class="num">Answers</th><th class="num">Mean share lost</th><th class="num">Silent in narration</th></tr>
+    ${causes.map(([c,n])=>`<tr><td class="cause">${esc(c)}</td><td class="num">${n}</td><td class="num">${pct(s.cause_mean_share[c]||0)}</td><td class="num">${s.silent_by_cause[c]||0}</td></tr>`).join("")}
+    ${Object.entries(s.semantic_flags).map(([c,n])=>`<tr><td class="cause">${esc(c)} <span class="sub">(semantic check)</span></td><td class="num">${n}</td><td class="num">—</td><td class="num">—</td></tr>`).join("")}
+    </table>
+  </div>
+  <div class="card"><p class="label">Per question · click to open</p>
+    <table>${rows.map((r,i)=>`<tr class="rowq" data-i="${i}"><td>${esc(r.question)}</td><td>${r.partitions?`<div class="mini">${ORDER.map(p=>r.partitions[p]>0.0005?`<div class="p-${p}" style="width:${Math.min(r.partitions[p],1)*100}%"></div>`:"").join("")}</div>`:`<span class="err">${esc(r.status)}</span>`}</td>
+      <td class="num">${r.partitions?pct(r.partitions.VERIFIED+r.partitions.OBSERVED):""}</td><td class="num">${r.silent_excluded_share>0.005?`<span class="pill no">${pct(r.silent_excluded_share)} silent</span>`:""}</td></tr>`).join("")}</table>
+  </div>`;
+}
+// rows in the batch table open their full report in the Ask view
+document.addEventListener("click", e=>{
+  const tr = e.target.closest(".rowq"); if(!tr || !window.__lastJob) return;
+  const r = window.__lastJob.results[+tr.dataset.i];
+  document.querySelector('nav button[data-tab="one"]').click();
+  $("#q").value = r.question; $("#out").innerHTML = r.partitions ? render(r) : `<p class="err">${esc(r.status)} ${esc(r.error||"")}</p>`;
+  window.scrollTo(0,0);
+});
+</script>
+</body>
+</html>

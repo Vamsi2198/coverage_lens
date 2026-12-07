@@ -1,0 +1,24 @@
+{
+  "data_source_id": "live-retail-model",
+  "measures": [
+    "revenue"
+  ],
+  "unit_columns": [
+    "currency"
+  ],
+  "anchors": [
+    {
+      "measure": "revenue",
+      "filters": {
+        "year": "2025"
+      },
+      "value": 40111642.6,
+      "note": "control total: full-year 2025 revenue, computed from the raw CSV outside the agent"
+    }
+  ],
+  "treat_as_requested": [],
+  "scope_columns": [
+    "channel",
+    "region"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "data_source_id": "mock-retail-model",
+  "measures": [
+    "revenue",
+    "units"
+  ],
+  "unit_columns": [
+    "currency"
+  ],
+  "anchors": [
+    {
+      "measure": "revenue",
+      "filters": {
+        "year": "2025"
+      },
+      "value": 40111643.0,
+      "note": "finance close total for 2025 (seeded)"
+    }
+  ],
+  "treat_as_requested": [],
+  "scope_columns": [
+    "channel",
+    "region"
+  ]
+}
