@@ -48,6 +48,11 @@ class TestMakeConfig(unittest.TestCase):
         self.assertFalse(mc.guess_measure("sale_id", cols["sale_id"]))
         self.assertFalse(mc.guess_measure("year", cols["year"]))
 
+    def test_distinct_floats_stay_measures(self):
+        # a money column where every value is distinct must not be read as an ID
+        self.assertTrue(mc.guess_measure("revenue", ("float", 60, True)))
+        self.assertFalse(mc.guess_measure("row_id", ("int", 60, True)))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

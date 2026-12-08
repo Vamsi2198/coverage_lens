@@ -13,6 +13,7 @@ venv/
 day0_report.json
 day0_stream_raw.json
 relay_report.json
+*.log
 
 # Local custom datasets (may contain real business data)
 tmp_custom/

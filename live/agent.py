@@ -21,6 +21,7 @@ are organic, not planted.
 import json
 import os
 import re
+import sys
 import urllib.request
 
 GRAMMAR = """Search token grammar (ThoughtSpot style):
@@ -48,6 +49,8 @@ def build_system(engine):
     cols = " ".join(f"[{c}]" for c in sorted(engine.known))
     measures = [m.replace("_", " ") for m in engine.measures]
     default_measure = measures[0] if measures else "revenue"
+    groupables = " ".join(f"[{c}]" for c in sorted(engine.known)
+                          if c not in measures and " id" not in c)
     years = ""
     yr = engine.year_range()
     if yr:
@@ -61,6 +64,8 @@ question about the company's data. Reply with ONLY a JSON object:
 Tables:
 {tbl_lines}{join_txt}
 Columns for search tokens: {cols}
+Measures (sum these, never group by them): {" ".join(f"[{m}]" for m in measures)}
+Group by: {groupables or "(none)"}
 
 {GRAMMAR}
 
@@ -195,7 +200,9 @@ class Agent:
         else:
             try:
                 raw = self.provider.complete(self.system, question)
-            except Exception:
+            except Exception as e:
+                print(f"[agent] {self.provider.name} planning call failed "
+                      f"({str(e)[:120]}); using the offline planner", file=sys.stderr)
                 raw = HeuristicProvider(self.engine).complete(self.system, question)
         m = re.search(r"\{.*\}", raw or "", re.DOTALL)
         try:
@@ -220,8 +227,9 @@ class Agent:
                                    rows="\n".join(str(r) for r in shown) or "(no rows)"))
                 if text and text.strip():
                     return text.strip()
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"[agent] {self.provider.name} narration call failed "
+                      f"({str(e)[:120]}); using the template", file=sys.stderr)
         # template narration (offline mode or LLM failure)
         year = re.search(r"'(20\d\d)'", tokens)
         when = f" in {year.group(1)}" if year else ""

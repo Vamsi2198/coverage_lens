@@ -78,8 +78,10 @@ def looks_like_date_part(name):
 
 def guess_measure(c, info):
     typ, _, unique_ids = info
+    # all-distinct INTEGERS smell like IDs/serial numbers; all-distinct floats
+    # are normal for money columns and stay measures
     return typ in ("int", "float") and not looks_like_key(c) \
-        and not looks_like_date_part(c) and not unique_ids
+        and not looks_like_date_part(c) and not (unique_ids and typ == "int")
 
 
 def build(fact_path, dim_path=None, join=None, ds_name=None):
