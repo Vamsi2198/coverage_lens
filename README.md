@@ -33,15 +33,39 @@ The mock's "Spotter" is scripted by keyword. It exists to build and test the plu
 
 ## Run it against a real agent (no ThoughtSpot needed)
 
+Credentials come from the environment; a `.env` file at the repo root is
+loaded automatically at startup (real environment variables win over the
+file). Required for a live LLM:
+
 ```
-export GEMINI_API_KEY=...          # free at aistudio.google.com, works with Gmail
+GEMINI_API_KEY=...                 # free at aistudio.google.com, works with Gmail
+LENS_LLM_MODEL=gemini-3.5-flash-lite   # optional; the gemini-2.5-flash default
+                                       # is retired for new API keys (404)
+```
+
+```
 python3 server.py --live-agent     # http://127.0.0.1:8080
 ```
 
 `--live-agent` starts the bundled live backend in-process: a **real LLM** (Gemini
 free tier, or any OpenAI-compatible endpoint via `OPENAI_BASE_URL`/`OPENAI_API_KEY`)
 planning search-token queries, executed by a **real SQL engine** (SQLite) over the
-same seeded dataset, served over ThoughtSpot's exact MCP + REST v2 wire shapes.
+configured dataset, served over ThoughtSpot's exact MCP + REST v2 wire shapes.
+By default that dataset is the seeded retail CSVs; to use **your own data**,
+add a `tables` section to your `LENS_CONFIG` file (see `config.example.json`
+for the shape — CSV paths, column types, measures, optional dimension join)
+and the engine, agent prompt, and probes all follow your schema. CSV paths
+may be relative to the repo root or absolute. Data loads into in-memory
+SQLite once at startup (about 2-3s for 200k rows, indexed automatically, so
+probes stay sub-second); the practical limit is RAM — millions of rows are
+fine, tens of millions need a beefy machine.
+
+**Drop-and-ask mode:** skip the config entirely — put CSVs in a folder and
+set `LENS_DATA` to it (e.g. in `.env`: `LENS_DATA=tmp_custom`). On startup
+the largest CSV becomes the fact table, numeric columns become measures
+(IDs and date parts excluded), and the first column shared with another CSV
+becomes the join. The startup line prints exactly what it detected; restart
+after swapping a CSV, then ask.
 Its mistakes — unrequested filters, silent narration drops — are organic LLM
 behaviour, not scripted. Without an API key it falls back to a deterministic
 offline agent, so the demo can never die on stage. The badge reads

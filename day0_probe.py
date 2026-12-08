@@ -27,7 +27,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(errors="replace")
     sys.stderr.reconfigure(errors="replace")
 
-from lens.app import Settings  # noqa: E402
+from lens.app import Settings, load_dotenv  # noqa: E402
 from lens.mcp_client import MCPClient, MCPError  # noqa: E402
 from lens.rest import RestError, ThoughtSpotREST  # noqa: E402
 from lens.spotter import SpotterSession, mcp_url  # noqa: E402
@@ -45,6 +45,7 @@ def record(name, status, detail="", data=None):
 
 
 def main():
+    load_dotenv()
     ap = argparse.ArgumentParser()
     ap.add_argument("--mock", action="store_true")
     ap.add_argument("--question", default="What was revenue by region?")

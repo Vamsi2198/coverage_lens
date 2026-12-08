@@ -31,6 +31,27 @@ class Settings:
             self.config.setdefault("data_source_id", self.data_source_id)
 
 
+def load_dotenv(path=None):
+    """Minimal .env loader for the app entry points: KEY=VALUE lines are set
+    into the environment only if not already defined. Real environment
+    variables always win over the file."""
+    path = path or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, _, v = line.partition("=")
+            k = k.strip()
+            if k.startswith("export "):
+                k = k[7:].strip()
+            v = v.strip().strip('"').strip("'")
+            if k and k not in os.environ:
+                os.environ[k] = v
+
+
 class Lens:
     def __init__(self, settings: Settings):
         self.s = settings

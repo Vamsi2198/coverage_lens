@@ -21,7 +21,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from lens.app import Lens, Settings  # noqa: E402
+from lens.app import Lens, Settings, load_dotenv  # noqa: E402
 
 TOOLS = [
     {
@@ -107,6 +107,7 @@ def handle(lens, msg):
 
 
 def main():
+    load_dotenv()
     if "--mock" in sys.argv:
         from server import start_mock
         settings = start_mock(int(os.environ.get("MOCK_PORT", 8765)))

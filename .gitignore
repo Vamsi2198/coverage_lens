@@ -1,0 +1,26 @@
+# Secrets — never push
+.env
+config.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Generated run artifacts (recreated on every run)
+day0_report.json
+day0_stream_raw.json
+relay_report.json
+
+# Local custom datasets (may contain real business data)
+tmp_custom/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp

@@ -97,8 +97,6 @@ def _pick_measure(result, toks, measures_hint):
         for c in numeric:
             if t.column.lower() in c.lower():
                 return t, c
-    if numeric and col_tokens:
-        return None, None
     return None, None
 
 

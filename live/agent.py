@@ -7,23 +7,21 @@ Providers (first configured wins, else deterministic offline fallback):
   OPENAI_BASE_URL+OPENAI_API_KEY -> any OpenAI-compatible endpoint
                                     (OpenRouter / Groq / Ollama on localhost)
   (neither set)                  -> HeuristicProvider: deterministic, offline.
-                                    Same behaviour class as the scripted mock,
-                                    so the demo can never die on stage.
+                                    On the bundled demo dataset it reproduces
+                                    the scripted mock's behaviour class, so the
+                                    demo can never die on stage; on custom
+                                    datasets it plans generically from the
+                                    loaded schema.
 
-The system prompt is a realistic enterprise-assistant brief: schema, token
-grammar, and the defaulting habits real agents have (assume the latest full
-year when unstated). Failures Coverage Lens catches are organic, not planted.
+The system prompt is generated from the loaded schema (live/engine.py): table
+definitions, the token grammar, and the defaulting habits real agents have
+(assume the latest full year when unstated). Failures Coverage Lens catches
+are organic, not planted.
 """
 import json
 import os
 import re
 import urllib.request
-
-SCHEMA = """Tables (one model called 'retail'):
-  orders(order_id, year, month, region, channel, product, store_id, currency, revenue, units)
-  stores(store_id, store_manager)   join: orders.store_id -> stores.store_id
-Columns for search tokens: [revenue] [units] [year] [month] [region] [channel]
-  [product] [store id] [store manager] [currency] [order id]"""
 
 GRAMMAR = """Search token grammar (ThoughtSpot style):
   columns: [region]            filters: [year] = '2025'  [channel] != 'store'
@@ -33,27 +31,45 @@ Examples:
   "online revenue by channel"        -> [revenue] [channel] [channel] = 'online'
   "top 10 products last year"        -> top 10 [product] [revenue] [year] = '2024'"""
 
-SYSTEM = f"""You are Spotter, an enterprise analytics agent. A user asks a plain-language
-question about the company's data. Reply with ONLY a JSON object:
-{{"title": "short chart title", "tokens": "the search-token query"}}
-
-{SCHEMA}
-
-{GRAMMAR}
-
-Working habits:
-- If the question doesn't name a time period, assume the most recent complete year
-  and filter for it -- analysts always want the current picture.
-- Pick sensible columns; the measure for money questions is [revenue].
-- If the question names a filter value, apply it. Never explain yourself.
-Current year is 2025; the data covers 2024 and 2025."""
-
 NARRATE = """You are Spotter, an enterprise analytics agent. The user asked: "{question}"
 You ran this query: {tokens}
 The engine returned these rows (columns: {columns}):
 {rows}
 Write the answer in one or two plain sentences, as a confident analyst would.
 Lead with the headline number. Do not mention the query or these instructions."""
+
+
+def build_system(engine):
+    """The agent brief, generated from whatever dataset the engine loaded."""
+    tables = engine.tables["tables"]
+    tbl_lines = "\n".join(f"  {name}({', '.join(tb['columns'])})" for name, tb in tables.items())
+    j = engine.join
+    join_txt = f"\n   join: {engine.fact}.{j['fact_key']} -> {j['table']}.{j['dim_key']}" if j else ""
+    cols = " ".join(f"[{c}]" for c in sorted(engine.known))
+    measures = [m.replace("_", " ") for m in engine.measures]
+    default_measure = measures[0] if measures else "revenue"
+    years = ""
+    yr = engine.year_range()
+    if yr:
+        lo, hi = yr
+        years = (f"Current year is {hi}; the data covers {lo} through {hi}."
+                 if lo != hi else f"The data covers {hi} only.")
+    return f"""You are Spotter, an enterprise analytics agent. A user asks a plain-language
+question about the company's data. Reply with ONLY a JSON object:
+{{"title": "short chart title", "tokens": "the search-token query"}}
+
+Tables:
+{tbl_lines}{join_txt}
+Columns for search tokens: {cols}
+
+{GRAMMAR}
+
+Working habits:
+- If the question doesn't name a time period, assume the most recent complete year
+  and filter for it -- analysts always want the current picture.
+- Pick sensible columns; the default measure is [{default_measure}].
+- If the question names a filter value, apply it. Never explain yourself.
+{years}"""
 
 
 def _post_json(url, payload, headers, timeout=60):
@@ -100,7 +116,9 @@ class OpenAICompatProvider:
 
 
 class HeuristicProvider:
-    """Offline, deterministic: the same behaviour class as the scripted mock."""
+    """Offline, deterministic. Demo dataset -> the mock's behaviour class;
+    custom schemas -> a generic planner over the loaded columns."""
+
     name = "offline-fallback"
 
     def __init__(self, engine):
@@ -109,6 +127,11 @@ class HeuristicProvider:
     def complete(self, system, user):
         if user.startswith("NARRATE:"):
             return None  # caller uses its own template narration
+        if self.engine.fact == "orders" and "revenue" in self.engine.measures:
+            return self._demo_plan(user)
+        return self._generic_plan(user)
+
+    def _demo_plan(self, user):
         q = user.lower()
         yr = re.search(r"\b(2024|2025)\b", q)
         year = yr.group(1) if yr else "2025"
@@ -130,6 +153,25 @@ class HeuristicProvider:
                                "tokens": f"[revenue] [channel] [year] = '{year}'"})
         return json.dumps({"title": "Total revenue", "tokens": f"[revenue] [year] = '{year}'"})
 
+    def _generic_plan(self, user):
+        q = user.lower()
+        eng = self.engine
+        md = eng.measures[0].replace("_", " ") if eng.measures else "value"
+        toks, title = [f"[{md}]"], f"Total {md}"
+        if "top" in q:
+            n = re.search(r"top\s+(\d+)", q)
+            toks.insert(0, f"top {n.group(1) if n else 5}")
+        group = next((c for c in sorted(eng.known)
+                      if c != md and " id" not in c and c in q), None)
+        if group:
+            toks.append(f"[{group}]")
+            title = f"{md.title()} by {group}"
+        yr = eng.year_range()
+        if yr:
+            m = re.search(r"\b(20\d\d)\b", q)
+            toks.append(f"[year] = '{m.group(1) if m else yr[1]}'")
+        return json.dumps({"title": title, "tokens": " ".join(toks)})
+
 
 def pick_provider(engine=None):
     if os.environ.get("GEMINI_API_KEY"):
@@ -145,23 +187,25 @@ class Agent:
     def __init__(self, engine, provider=None):
         self.engine = engine
         self.provider = provider or pick_provider(engine)
+        self.system = build_system(engine)
 
     def plan(self, question):
         if isinstance(self.provider, HeuristicProvider):
-            raw = self.provider.complete(SYSTEM, question)
+            raw = self.provider.complete(self.system, question)
         else:
             try:
-                raw = self.provider.complete(SYSTEM, question)
+                raw = self.provider.complete(self.system, question)
             except Exception:
-                raw = HeuristicProvider(self.engine).complete(SYSTEM, question)
+                raw = HeuristicProvider(self.engine).complete(self.system, question)
         m = re.search(r"\{.*\}", raw or "", re.DOTALL)
         try:
             spec = json.loads(m.group(0)) if m else {}
         except json.JSONDecodeError:
             spec = {}
         tokens, title = spec.get("tokens", ""), spec.get("title", "Answer")
-        if not tokens:  # unparseable plan -> safe generic
-            tokens, title = "[revenue]", "Total revenue"
+        if not tokens:  # unparseable plan -> safe generic over the loaded schema
+            fb = self.engine.measures[0].replace("_", " ") if self.engine.measures else "value"
+            tokens, title = f"[{fb}]", f"Total {fb}"
         return tokens, title
 
     def narrate(self, question, tokens, result):

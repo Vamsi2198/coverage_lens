@@ -20,5 +20,23 @@
   "scope_columns": [
     "channel",
     "region"
-  ]
+  ],
+  "tables": {
+    "_note": "Optional. Only used by server.py --live-agent: load YOUR CSVs instead of the bundled demo data. Column types: text | int | float. First table (or 'fact') is the default; 'join' adds a dimension table (duplicate keys are preserved, so fan-out stays measurable).",
+    "fact": "orders",
+    "join": {"table": "stores", "fact_key": "store_id", "dim_key": "store_id"},
+    "tables": {
+      "orders": {
+        "csv": "mock/data/orders.csv",
+        "columns": {"order_id": "text", "year": "int", "month": "int", "region": "text",
+                    "channel": "text", "product": "text", "store_id": "text",
+                    "currency": "text", "revenue": "float", "units": "int"},
+        "measures": ["revenue", "units"]
+      },
+      "stores": {
+        "csv": "mock/data/stores.csv",
+        "columns": {"store_id": "text", "store_manager": "text"}
+      }
+    }
+  }
 }

@@ -29,7 +29,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from lens.app import Lens, Settings  # noqa: E402
+from lens.app import Lens, Settings, load_dotenv  # noqa: E402
 from lens_mcp_server import TOOLS as LENS_TOOLS, as_text  # noqa: E402
 
 API = "https://api.anthropic.com/v1/messages"
@@ -82,6 +82,7 @@ def mentioned(text, slice_):
 
 
 def main():
+    load_dotenv()
     ap = argparse.ArgumentParser()
     ap.add_argument("--mock", action="store_true")
     ap.add_argument("--questions", default=None)

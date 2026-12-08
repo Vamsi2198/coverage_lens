@@ -13,7 +13,7 @@ import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from lens.app import Lens, Settings, summarize
+from lens.app import Lens, Settings, load_dotenv, summarize
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = {"lens": None, "mode": "", "jobs": {}, "lock": threading.Lock(), "info": {}}
@@ -68,6 +68,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(404, {"error": "no such job"})
             return self._send(200, job)
         if self.path == "/api/questions":
+            cfg = (STATE["lens"].s.config if STATE["lens"] else {}) or {}
+            if cfg.get("questions"):
+                return self._send(200, {"questions": list(cfg["questions"])})
             name = "questions_seeded.txt" if STATE["mode"] in ("mock", "live-agent") else "questions_live.txt"
             with open(os.path.join(HERE, name)) as f:
                 return self._send(200, {"questions": [l.strip() for l in f if l.strip() and not l.startswith("#")]})
@@ -99,15 +102,22 @@ def start_live_agent(port=8766):
     from live import live_thoughtspot as lt
     srv = lt.serve(port)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    return Settings({
+    settings = Settings({
         "TS_HOST": f"http://127.0.0.1:{port}", "TS_USERNAME": "demo", "TS_PASSWORD": "demo",
         "TS_MCP_BASE": f"http://127.0.0.1:{port}/token/mcp",
         "TS_DATA_SOURCE_ID": "live-retail-model",
-        "LENS_CONFIG": os.path.join(HERE, "config.live.json"),
+        # a user-supplied LENS_CONFIG (custom dataset) wins over the bundled demo config;
+        # the live backend reads the same variable, so both sides stay on one schema
+        "LENS_CONFIG": os.environ.get("LENS_CONFIG") or os.path.join(HERE, "config.live.json"),
     })
+    auto = getattr(lt.ENGINE, "auto_config", None)
+    if auto:  # drop-and-ask mode: engine sniffed the CSVs, mirror its accounting config
+        settings.config.update(auto)
+    return settings
 
 
 def main():
+    load_dotenv()
     ap = argparse.ArgumentParser()
     ap.add_argument("--mock", action="store_true", help="run against the bundled offline mock")
     ap.add_argument("--live-agent", action="store_true",
