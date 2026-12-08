@@ -1,0 +1,40 @@
+{
+  "data_source_id": "sales_revenue_2000_rows-model",
+  "measures": [
+    "amount",
+    "revenue",
+    "sales"
+  ],
+  "unit_columns": [],
+  "anchors": [],
+  "treat_as_requested": [],
+  "scope_columns": [
+    "month",
+    "quarter"
+  ],
+  "questions": [
+    "What was total amount in 2025?",
+    "What was amount by month?"
+  ],
+  "tables": {
+    "fact": "sales_revenue_2000_rows",
+    "tables": {
+      "sales_revenue_2000_rows": {
+        "csv": "tmp_custom/sales_revenue_2000_rows.csv",
+        "columns": {
+          "revenue": "float",
+          "amount": "float",
+          "sales": "int",
+          "month": "text",
+          "year": "int",
+          "quarter": "text"
+        },
+        "measures": [
+          "amount",
+          "revenue",
+          "sales"
+        ]
+      }
+    }
+  }
+}

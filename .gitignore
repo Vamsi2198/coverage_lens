@@ -15,8 +15,6 @@ day0_stream_raw.json
 relay_report.json
 *.log
 
-# Local custom datasets (may contain real business data)
-tmp_custom/
 
 # OS / editor noise
 .DS_Store
