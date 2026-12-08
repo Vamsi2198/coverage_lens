@@ -47,6 +47,7 @@ class TestMakeConfig(unittest.TestCase):
         cols = mc.sniff_types(self.fact)
         self.assertFalse(mc.guess_measure("sale_id", cols["sale_id"]))
         self.assertFalse(mc.guess_measure("year", cols["year"]))
+        self.assertFalse(mc.guess_measure("month_number", ("int", 12, False)))
 
     def test_distinct_floats_stay_measures(self):
         # a money column where every value is distinct must not be read as an ID

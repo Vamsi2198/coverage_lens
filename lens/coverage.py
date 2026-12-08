@@ -67,7 +67,46 @@ class Report:
         d = asdict(self)
         d["partitions"] = self.partition_totals()
         d["silent_excluded_share"] = self.silent_excluded_share()
+        d["verdict"] = verdict_line(self)
         return d
+
+
+STATUS_VERDICT = {
+    "no_answer_query": "No audit possible: Spotter returned no reproducible search tokens.",
+    "probe_failed": "Audit failed: the query engine could not run the reproduction probes.",
+    "no_measure": "No denominator: the answer has no summable measure, so coverage cannot be computed.",
+}
+
+
+def verdict_line(rep):
+    """One plain sentence on what Lens found — deterministic, like every
+    other number in the report."""
+    if rep.status != "ok":
+        return STATUS_VERDICT.get(rep.status, "The answer could not be fully audited.")
+    p = rep.partition_totals()
+    inc = p["VERIFIED"] + p["OBSERVED"]
+    excl, inconc = p["EXCLUDED"], p["INCONCLUSIVE"]
+    silent = rep.silent_excluded_share()
+    checks = {c["check"] for c in rep.checks}
+
+    if "FANOUT_SUSPECTED" in checks:
+        line = "Untrusted: the grouped rows sum past the ungrouped total — a join is likely duplicating rows."
+    elif "NAMED_SCOPE_NOT_APPLIED" in checks:
+        line = ("Scope missed: you named a value the answer has no filter for — "
+                "it covers more than you asked about, so nothing in it can be priced.")
+    elif silent > 0.005:
+        line = (f"Silent cut: only {inc:.0%} of what you asked about is in the answer, "
+                f"and {excl:.0%} went missing without the answer ever mentioning it.")
+    elif excl > 0.005:
+        line = (f"Narrowed: only {inc:.0%} of what you asked about is in the answer; "
+                f"the rest was cut by filters the question didn't name (but disclosed).")
+    elif inconc > 0.005:
+        line = f"Unaccounted: {inconc:.0%} of what you asked about can't be reconciled by the probes."
+    else:
+        line = "Full coverage: everything you asked about is reflected in the answer."
+    if "MIXED_UNITS" in checks:
+        line += " Also: amounts mix units (e.g. currencies) without conversion."
+    return line
 
 
 class Prober:
@@ -90,12 +129,13 @@ class Prober:
 def _pick_measure(result, toks, measures_hint):
     numeric = result.numeric_columns()
     col_tokens = [t for t in toks if t.kind == "column"]
-    hint = {m.lower() for m in (measures_hint or [])}
-    for t in col_tokens:
-        if hint and t.column.lower() not in hint:
-            continue
+    norm = lambda s: s.lower().replace("_", " ")
+    hint = {norm(m) for m in (measures_hint or [])}
+    # honor the config hint, but never let it hide the only numeric column
+    pool = [t for t in col_tokens if not hint or norm(t.column) in hint] or col_tokens
+    for t in pool:
         for c in numeric:
-            if t.column.lower() in c.lower():
+            if norm(t.column) in norm(c):
                 return t, c
     return None, None
 

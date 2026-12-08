@@ -75,15 +75,29 @@ def load_tables_config():
     return DEFAULT_TABLES
 
 
-def _auto_tables():
-    """Drop-and-ask mode: no 'tables' in the config, so look for CSVs in
-    LENS_DATA (or ./data) and build the schema. Largest CSV = fact table;
-    first shared column with another CSV = the join. Returns
-    (tables_config, accounting_config) or None."""
+def _resolve(p):
+    return p if os.path.isabs(p) else os.path.join(ROOT, p)
+
+
+def _first_missing_csv(tables):
+    for tb in tables.get("tables", {}).values():
+        p = tb.get("csv") or ""
+        if p and not os.path.exists(_resolve(p)):
+            return p
+    return None
+
+
+def _auto_tables(dirs=None):
+    """Drop-and-ask mode: no usable 'tables' config, so look for CSVs and
+    build the schema. Largest CSV = fact table; first shared column with
+    another CSV = the join. Returns (tables_config, accounting_config) or None.
+
+    dirs: folders to scan, in priority order. Default: LENS_DATA, else ./data."""
     import make_config as mc
-    cands = [os.environ["LENS_DATA"]] if os.environ.get("LENS_DATA") \
-        else [os.path.join(ROOT, "data")]
-    for d in cands:
+    if dirs is None:
+        dirs = [os.environ["LENS_DATA"]] if os.environ.get("LENS_DATA") \
+            else [os.path.join(ROOT, "data")]
+    for d in dirs:
         if not os.path.isdir(d):
             continue
         csvs = sorted(os.path.join(d, f) for f in os.listdir(d) if f.lower().endswith(".csv"))
@@ -104,7 +118,7 @@ def _auto_tables():
                 if shared:
                     dim, join = p, f"{shared[0]}:{shared[0]}"
                     break
-        rel = lambda p: os.path.relpath(p, ROOT)
+        rel = lambda p: os.path.relpath(p, ROOT).replace(os.sep, "/")
         full = mc.build(rel(fact), rel(dim) if dim else None, join)
         tables_cfg = full.pop("tables")
         j = tables_cfg.get("join")
@@ -119,12 +133,23 @@ class QueryError(Exception):
 
 
 def _coerce(v, typ):
+    """Config types are inferred; a stray value ('44X72' in an int column)
+    loads as text rather than crashing the whole startup."""
     if v is None or v == "":
         return None
     if typ == "int":
-        return int(v)
+        try:
+            return int(v)
+        except ValueError:
+            try:
+                return float(v)
+            except ValueError:
+                return v
     if typ == "float":
-        return float(v)
+        try:
+            return float(v)
+        except ValueError:
+            return v
     return v
 
 
@@ -140,10 +165,28 @@ class Engine:
         self.auto_config = None
         if tables is None:
             tables = load_tables_config()
-            if tables is DEFAULT_TABLES:  # no explicit schema: try drop-and-ask
+            if tables is DEFAULT_TABLES:
                 auto = _auto_tables()
                 if auto:
                     tables, self.auto_config = auto
+            else:
+                missing = _first_missing_csv(tables)
+                if missing:
+                    # the dataset was swapped under the config: rescan the
+                    # folder the old CSV lived in and rebuild + rewrite the config
+                    d = os.path.dirname(_resolve(missing)) or ROOT
+                    print(f"[engine] configured CSV not found: {missing} — "
+                          f"rescanning {d} and rebuilding the config")
+                    auto = _auto_tables([d])
+                    if auto:
+                        tables, self.auto_config = auto
+                        cfg_path = os.environ.get("LENS_CONFIG", "")
+                        if cfg_path:
+                            full = dict(self.auto_config)
+                            full["tables"] = tables
+                            with open(cfg_path, "w") as f:
+                                json.dump(full, f, indent=2)
+                            print(f"[engine] rewrote {cfg_path} for the detected dataset")
         self.tables = tables
         self.fact = self.tables.get("fact") or next(iter(self.tables["tables"]))
         self.join = self.tables.get("join") or {}
@@ -238,9 +281,11 @@ class Engine:
                     f'= o."{self.join["fact_key"]}"')
 
         where, params = [], []
+        ops = {"=": "=", "!=": "!=", ">": ">", "<": "<", ">=": ">=", "<=": "<="}
         for f in filters:
             col = self._col(f.column)
-            where.append(f"LOWER(CAST(o.{col} AS TEXT)) {'=' if f.op == '=' else '!='} LOWER(?)")
+            op = ops.get(f.op, "=")   # never silently reinterpret; unknown ops fall back to equality
+            where.append(f"LOWER(CAST(o.{col} AS TEXT)) {op} LOWER(?)")
             params.append(f.value)
         # inner-join drop: grouped rows with a null key never reach the answer
         for a in attrs:

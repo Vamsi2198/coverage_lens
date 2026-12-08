@@ -62,6 +62,7 @@ def as_text(r):
     lines = [
         f"Spotter's answer: {r['narration']}",
         f"Search tokens: {r['answer_query']}",
+        f"Verdict: {r.get('verdict', '')}",
         f"Coverage: {inc:.0%} of the asked-about population is reflected "
         f"(denominator {r['denominator_query']} = {r['denominator_value']:,.0f}). "
         f"Excluded {P['EXCLUDED']:.0%}, of which {r['silent_excluded_share']:.0%} is not mentioned in Spotter's text. "

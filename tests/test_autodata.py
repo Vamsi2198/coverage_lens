@@ -1,5 +1,6 @@
 """Drop-and-ask mode: CSVs in LENS_DATA are auto-detected when no config has tables."""
 import csv
+import json
 import os
 import sys
 import tempfile
@@ -48,6 +49,28 @@ class TestAutoData(unittest.TestCase):
             "columns": {"sale_id": "text", "amount": "float"}}}})
         self.assertIsNone(e.auto_config)
         self.assertEqual(e.measures, [])  # no measures declared on the explicit schema
+
+    def test_swapped_csv_rebuilds_stale_config(self):
+        # config points at a deleted CSV; the engine rescans the folder,
+        # adopts the new CSV, and rewrites the config file on disk
+        cfg_path = os.path.join(self.dir, "config.custom.json")
+        stale = {"data_source_id": "gone", "measures": ["amount"], "unit_columns": [],
+                 "anchors": [], "treat_as_requested": [], "scope_columns": [],
+                 "tables": {"fact": "old",
+                            "tables": {"old": {"csv": os.path.join(self.dir, "gone.csv"),
+                                               "columns": {"a": "int"}}}}}
+        with open(cfg_path, "w") as f:
+            json.dump(stale, f)
+        os.environ["LENS_CONFIG"] = cfg_path
+        try:
+            e = Engine()
+            self.assertIsNotNone(e.auto_config)
+            self.assertEqual(e.fact, "sales")
+            rewritten = json.load(open(cfg_path))
+            self.assertIn("sales", rewritten["tables"]["tables"])
+            self.assertIn("amount", rewritten["measures"])
+        finally:
+            os.environ.pop("LENS_CONFIG", None)
 
 
 if __name__ == "__main__":

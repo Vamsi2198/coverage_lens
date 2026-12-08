@@ -21,6 +21,16 @@ def by_cause(r, cause):
 
 
 class TestTokens(unittest.TestCase):
+    def test_pick_measure_matches_multword_hint(self):
+        # config hints use raw column names (sales_million_usd); tokens and
+        # result headers use display form (sales million usd) — they must match
+        from lens.coverage import _pick_measure
+        from lens.rest import Result
+        res = Result(["Year", "Total Sales Million Usd"], [[2020, 100.0]])
+        toks = tk.parse("[sales million usd] [year]")
+        m_tok, m_col = _pick_measure(res, toks, ["sales_million_usd"])
+        self.assertEqual(m_col, "Total Sales Million Usd")
+
     def test_parse(self):
         toks = tk.parse("top 5 [product] [revenue] [year] = '2025' [channel] != 'store' [order date].'last year'")
         kinds = [t.kind for t in toks]
@@ -103,6 +113,19 @@ class TestCoverageOnMock(unittest.TestCase):
         self.assertIn("[NOT MENTIONED]", txt)
         listed = handle(self.lens, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         self.assertEqual(listed["tools"][0]["name"], "ask_with_coverage")
+
+    def test_verdict_line(self):
+        v = self.lens.ask("What was revenue by region?")["verdict"]
+        self.assertIn("Silent cut", v)                       # channel filter never narrated
+        v = self.lens.ask("Total revenue in 2025")["verdict"]
+        self.assertTrue(v.startswith("Full coverage"), v)    # reconciled, nothing excluded
+        self.assertIn("units", v.lower())                    # mixed-units clause appended
+        v = self.lens.ask("Revenue by store manager in 2025")["verdict"]
+        self.assertIn("Untrusted", v)                        # fan-out
+        v = self.lens.ask("Total online revenue in 2025")["verdict"]
+        self.assertIn("Scope missed", v)                     # named scope not applied
+        v = self.lens.ask("Top 5 products by revenue in 2025")["verdict"]
+        self.assertIn("Narrowed", v)                         # top-N cut, disclosed
 
     def test_relay_loop_with_stub_llm(self):
         import relay_test

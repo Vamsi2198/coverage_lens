@@ -21,6 +21,7 @@ import argparse
 import csv
 import json
 import os
+import re
 import sys
 
 DATE_PARTS = {"year", "month", "week", "day", "quarter", "date", "yyyy", "mm", "dd"}
@@ -28,39 +29,37 @@ SAMPLE = 2000
 
 
 def sniff_types(path):
-    """column name -> (type, distinct_count, all_non_empty_unique) from a sample."""
+    """column name -> (type, distinct_count, all_non_empty_unique).
+    The numeric decision scans the WHOLE file (sampled inference mistypes
+    codes like NAICS '44X72' as ints); distinct/unique use a sample."""
     with open(path, newline="", encoding="utf-8", errors="replace") as f:
         rdr = csv.DictReader(f)
         cols = rdr.fieldnames or []
         vals = {c: [] for c in cols}
+        all_int = {c: True for c in cols}
+        all_num = {c: True for c in cols}
         for i, row in enumerate(rdr):
-            if i >= SAMPLE:
-                break
             for c in cols:
-                vals[c].append((row.get(c) or "").strip())
+                x = (row.get(c) or "").strip()
+                if x == "":
+                    continue
+                if len(vals[c]) < SAMPLE:
+                    vals[c].append(x)
+                if all_int[c] or all_num[c]:
+                    try:
+                        int(x)
+                        continue
+                    except ValueError:
+                        all_int[c] = False
+                    try:
+                        float(x)
+                    except ValueError:
+                        all_num[c] = False
     out = {}
     for c in cols:
         v = vals[c]
         non_empty = [x for x in v if x != ""]
-        ints = floats = 0
-        for x in non_empty:
-            try:
-                int(x)
-                ints += 1
-                continue
-            except ValueError:
-                pass
-            try:
-                float(x)
-                floats += 1
-            except ValueError:
-                pass
-        if ints and not floats:
-            typ = "int"
-        elif ints or floats:
-            typ = "float"
-        else:
-            typ = "text"
+        typ = "int" if all_int[c] else "float" if all_num[c] else "text"
         distinct = len(set(non_empty))
         unique_ids = bool(non_empty) and distinct == len(non_empty) and distinct >= 50
         out[c] = (typ, distinct, unique_ids)
@@ -73,7 +72,8 @@ def looks_like_key(name):
 
 
 def looks_like_date_part(name):
-    return name.lower().strip() in DATE_PARTS
+    toks = set(re.findall(r"[a-z]+", name.lower()))
+    return bool(toks & DATE_PARTS)
 
 
 def guess_measure(c, info):
