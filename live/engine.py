@@ -190,6 +190,7 @@ class Engine:
         self.tables = tables
         self.fact = self.tables.get("fact") or next(iter(self.tables["tables"]))
         self.join = self.tables.get("join") or {}
+        self.joins = [self.join] if self.join else []
         self.dim = self.join.get("table", "")
         self.columns = {name: tb["columns"] for name, tb in self.tables["tables"].items()}
         self.measures = [m for tb in self.tables["tables"].values() for m in tb.get("measures", [])]

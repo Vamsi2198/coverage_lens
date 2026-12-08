@@ -1,40 +1,69 @@
 {
-  "data_source_id": "sales_revenue_2000_rows-model",
+  "data_source_id": "catalog_sales-model",
   "measures": [
-    "amount",
-    "revenue",
-    "sales"
+    "cs coupon amt",
+    "cs ext discount amt",
+    "cs ext list price",
+    "cs ext sales price",
+    "cs ext ship cost",
+    "cs ext tax",
+    "cs ext wholesale cost",
+    "cs list price",
+    "cs net paid",
+    "cs net paid inc ship",
+    "cs net paid inc ship tax",
+    "cs net paid inc tax",
+    "cs net profit",
+    "cs order number",
+    "cs quantity",
+    "cs sales price",
+    "cs wholesale cost"
   ],
   "unit_columns": [],
-  "anchors": [],
+  "anchors": [
+    {
+      "measure": "revenue",
+      "filters": {
+        "year": "2025"
+      },
+      "value": 18824555.0,
+      "note": "finance close"
+    }
+  ],
   "treat_as_requested": [],
   "scope_columns": [
-    "month",
-    "quarter"
+    "i category",
+    "d day name",
+    "d quarter name",
+    "i product name",
+    "i class",
+    "i brand",
+    "d current day",
+    "d current month",
+    "d current quarter",
+    "d current week"
   ],
   "questions": [
-    "What was total amount in 2025?",
-    "What was amount by month?"
+    "What was cs sales price by i category?",
+    "What was cs sales price by d day name?",
+    "Top 5 i category by cs sales price",
+    "What was total cs sales price in 2000?",
+    "What was cs sales price by i category in 2000?"
   ],
+  "source": "snowflake:TPCDS_10TB.TPCDS_SF10TCL.CATALOG_SALES",
   "tables": {
-    "fact": "sales_revenue_2000_rows",
-    "tables": {
-      "sales_revenue_2000_rows": {
-        "csv": "tmp_custom/sales_revenue_2000_rows.csv",
-        "columns": {
-          "revenue": "float",
-          "amount": "float",
-          "sales": "int",
-          "month": "text",
-          "year": "int",
-          "quarter": "text"
-        },
-        "measures": [
-          "amount",
-          "revenue",
-          "sales"
-        ]
+    "fact": "catalog_sales",
+    "joins": [
+      {
+        "table": "DATE_DIM",
+        "fact_key": "CS_SOLD_DATE_SK",
+        "dim_key": "D_DATE_SK"
+      },
+      {
+        "table": "ITEM",
+        "fact_key": "CS_ITEM_SK",
+        "dim_key": "I_ITEM_SK"
       }
-    }
+    ]
   }
 }

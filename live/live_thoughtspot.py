@@ -20,12 +20,23 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from live.agent import Agent  # noqa: E402
-from live.engine import Engine, QueryError, RECORD_LIMIT_DEFAULT  # noqa: E402
 
-DS_ID = "live-retail-model"
+
+def _make_engine():
+    """SQLite demo engine by default; Snowflake when SNOWFLAKE_ACCOUNT is set."""
+    if os.environ.get("SNOWFLAKE_ACCOUNT"):
+        from live.snow_engine import SnowflakeEngine
+        return SnowflakeEngine()
+    from live.engine import Engine
+    return Engine()
+
+
+DS_ID = "snowflake-model" if os.environ.get("SNOWFLAKE_ACCOUNT") else "live-retail-model"
 TOKEN = "live-token-123"
 
-ENGINE = Engine()
+from live.engine import QueryError, RECORD_LIMIT_DEFAULT  # noqa: E402
+
+ENGINE = _make_engine()
 AGENT = Agent(ENGINE)
 SESSIONS = {}
 

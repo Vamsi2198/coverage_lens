@@ -31,6 +31,15 @@ class TestTokens(unittest.TestCase):
         m_tok, m_col = _pick_measure(res, toks, ["sales_million_usd"])
         self.assertEqual(m_col, "Total Sales Million Usd")
 
+    def test_pick_measure_zero_row_result(self):
+        # an empty result has no sniffable numerics; header names must suffice
+        from lens.coverage import _pick_measure
+        from lens.rest import Result
+        res = Result(["I Category", "Total Cs Sales Price"], [])
+        toks = tk.parse("[cs sales price] [i category] [d year] = '2100'")
+        m_tok, m_col = _pick_measure(res, toks, ["cs_sales_price"])
+        self.assertEqual(m_col, "Total Cs Sales Price")
+
     def test_parse(self):
         toks = tk.parse("top 5 [product] [revenue] [year] = '2025' [channel] != 'store' [order date].'last year'")
         kinds = [t.kind for t in toks]

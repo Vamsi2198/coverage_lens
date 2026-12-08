@@ -44,8 +44,10 @@ def build_system(engine):
     """The agent brief, generated from whatever dataset the engine loaded."""
     tables = engine.tables["tables"]
     tbl_lines = "\n".join(f"  {name}({', '.join(tb['columns'])})" for name, tb in tables.items())
-    j = engine.join
-    join_txt = f"\n   join: {engine.fact}.{j['fact_key']} -> {j['table']}.{j['dim_key']}" if j else ""
+    joins = getattr(engine, "joins", None) or ([engine.join] if getattr(engine, "join", None) else [])
+    join_txt = "".join(
+        f"\n   join: {engine.fact}.{j.get('fact_key')} -> {j.get('table')}.{j.get('dim_key')}"
+        for j in joins)
     cols = " ".join(f"[{c}]" for c in sorted(engine.known))
     measures = [m.replace("_", " ") for m in engine.measures]
     default_measure = measures[0] if measures else "revenue"

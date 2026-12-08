@@ -137,6 +137,12 @@ def _pick_measure(result, toks, measures_hint):
         for c in numeric:
             if norm(t.column) in norm(c):
                 return t, c
+    if not numeric:
+        # zero-row result: nothing to sniff, fall back to header-name matching
+        for t in pool:
+            for c in result.columns:
+                if norm(t.column) in norm(c):
+                    return t, c
     return None, None
 
 

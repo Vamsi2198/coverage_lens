@@ -112,7 +112,7 @@ pre{font:12px/1.55 var(--mono);background:var(--chip);padding:12px;border-radius
 <script>
 const $ = s => document.querySelector(s);
 const pct = v => (v*100).toFixed(v*100 < 10 && v > 0 ? 1 : 0) + "%";
-const big = v => Math.abs(v) >= 1e6 ? (v/1e6).toFixed(1)+"M" : Math.abs(v) >= 1e3 ? (v/1e3).toFixed(1)+"K" : v.toFixed(0);
+const big = v => v == null ? "—" : Math.abs(v) >= 1e6 ? (v/1e6).toFixed(1)+"M" : Math.abs(v) >= 1e3 ? (v/1e3).toFixed(1)+"K" : v.toFixed(0);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const ORDER = ["VERIFIED","OBSERVED","EXCLUDED","INCONCLUSIVE"];
 const pill = v => v === true ? '<span class="pill yes">yes</span>' : v === false ? '<span class="pill no">silent</span>' : '<span class="pill na">—</span>';
@@ -170,7 +170,7 @@ function render(d){
     <p class="label">Coverage of the population you asked about</p>
     <div class="headline">${pct(inc)} reflected${untrusted>0.0005?` <span style="color:var(--muted);font-weight:500">(${pct(untrusted)} untrusted)</span>`:""} · ${pct(P.EXCLUDED)} excluded${silent>0.005?` · <span style="color:var(--silent)">${pct(silent)} silently</span>`:""}</div>
     ${d.verdict?`<div class="verdict">${esc(d.verdict)}</div>`:""}
-    <div class="denom">Denominator: <code>${esc(d.denominator_query)}</code> = ${big(d.denominator_value)} · filters named in your question: ${reqText}</div>
+    <div class="denom">${d.denominator_value != null ? `Denominator: <code>${esc(d.denominator_query)}</code> = ${big(d.denominator_value)} · ` : ""}filters named in your question: ${reqText}</div>
     ${bar(P)}
     <div class="legend">${ORDER.map(p=>`<span><i class="p-${p}"></i>${p.toLowerCase()} ${pct(P[p])}</span>`).join("")}</div>
     <div class="scroll"><table class="slices" style="margin-top:16px">

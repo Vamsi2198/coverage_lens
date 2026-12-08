@@ -24,7 +24,8 @@ import os
 import re
 import sys
 
-DATE_PARTS = {"year", "month", "week", "day", "quarter", "date", "yyyy", "mm", "dd"}
+DATE_PARTS = {"year", "month", "week", "day", "quarter", "date", "yyyy", "mm", "dd",
+              "moy", "dom", "doy", "yr", "hh", "minute"}
 SAMPLE = 2000
 
 
@@ -68,7 +69,7 @@ def sniff_types(path):
 
 def looks_like_key(name):
     n = name.lower().replace("_", " ").strip()
-    return n == "id" or n.endswith(" id") or n.endswith("_id")
+    return n == "id" or n.endswith(" id") or n.endswith("_id") or n.endswith(" sk")
 
 
 def looks_like_date_part(name):

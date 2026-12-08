@@ -1,6 +1,7 @@
 # Secrets — never push
 .env
 config.json
+snowflake_key.p8
 
 # Python
 __pycache__/
