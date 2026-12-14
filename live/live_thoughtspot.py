@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -59,10 +60,19 @@ def session_updates(sid, raw):
             {"type": "step_notification", "is_thinking": True, "text": "Choosing data and columns"},
             {"type": "text_chunk", "is_thinking": True, "text": "Interpreting the question. "}]}
     query, title = s["plan"]
+    t0 = time.time()
+    print(f"[agent] executing answer query: {query}", file=sys.stderr, flush=True)
     try:
         result = ENGINE.search(query)
-    except QueryError:
-        result = ENGINE.search("[revenue]")
+    except QueryError as e:
+        if isinstance(query, str) and query.lstrip().upper().startswith("SELECT"):
+            raise  # surface the LLM's SQL error honestly instead of answering a different measure
+        print(f"[agent] answer query failed ({e}); trying fallback measure", file=sys.stderr, flush=True)
+        fallback = (getattr(ENGINE, "measures", None) or ["revenue"])[0].replace("_", " ").lower()
+        result = ENGINE.search(f"[{fallback}]")
+    nrows = len(result["contents"][0]["data_rows"])
+    print(f"[agent] answer query returned {nrows} row(s) in {time.time() - t0:.1f}s; writing narration...",
+          file=sys.stderr, flush=True)
     text = AGENT.narrate(s["question"], query, result)
     res = result["contents"][0]
     truncated = res["available_data_row_count"] > len(res["data_rows"])
@@ -73,7 +83,8 @@ def session_updates(sid, raw):
                 "metadata": {"format": "markdown", "type": "text"}},
                {"id": "a1", "type": "answer", "group_id": "g2", "title": title,
                 "answer_id": json.dumps(gen),
-                "metadata": {"sage_query": query, "session_id": sid, "gen_no": 1,
+                "metadata": {"sage_query": query, "audit_query": s.get("audit_query", ""),
+                             "session_id": sid, "gen_no": 1,
                              "warning_details": warnings, "ambiguous_phrases": [],
                              "query_intent": "aggregate", "sub_queries": [],
                              "worksheet_id": DS_ID, "type": "answer"}}]
@@ -81,6 +92,7 @@ def session_updates(sid, raw):
         ups = [{"type": "text_chunk", "is_thinking": False, "text": text},
                {"type": "answer", "is_thinking": False, "answer_id": json.dumps(gen),
                 "answer_title": title, "answer_data_source_id": DS_ID, "answer_query": query,
+                "audit_query": s.get("audit_query", ""),
                 "iframe_url": f"http://localhost/live/answer/{sid}"}]
     return {"is_done": True, "session_updates": ups}
 
@@ -96,6 +108,7 @@ def call_tool(name, args, raw):
         s = SESSIONS[args["analytical_session_id"]]
         s["question"] = args["message"]
         s["plan"] = AGENT.plan(args["message"])  # the LLM call happens here
+        s["audit_query"] = getattr(AGENT, "last_audit_query", "")
         s["polls"] = 0
         return {"success": True}
     if name == "get_session_updates":
@@ -115,7 +128,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(k, v)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            pass  # client closed the tab or timed out while the query was running
 
     def _authed(self):
         return self.headers.get("Authorization") == f"Bearer {TOKEN}"

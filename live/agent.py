@@ -14,30 +14,33 @@ Providers (first configured wins, else deterministic offline fallback):
                                     loaded schema.
 
 The system prompt is generated from the loaded schema (live/engine.py): table
-definitions, the token grammar, and the defaulting habits real agents have
-(assume the latest full year when unstated). Failures Coverage Lens catches
-are organic, not planted.
+definitions, the token grammar, and strict scoping rules (filter only on what
+the user named, never inject a default year). Any failures Coverage Lens
+catches are genuine LLM errors, not behaviour instructed by the prompt.
 """
 import json
 import os
 import re
 import sys
+import time
 import urllib.request
-
-GRAMMAR = """Search token grammar (ThoughtSpot style):
-  columns: [region]            filters: [year] = '2025'  [channel] != 'store'
-  ranking: top 5 [product] [revenue]
-Examples:
-  "revenue by region"                -> [revenue] [region]
-  "online revenue by channel"        -> [revenue] [channel] [channel] = 'online'
-  "top 10 products last year"        -> top 10 [product] [revenue] [year] = '2024'"""
 
 NARRATE = """You are Spotter, an enterprise analytics agent. The user asked: "{question}"
 You ran this query: {tokens}
 The engine returned these rows (columns: {columns}):
 {rows}
 Write the answer in one or two plain sentences, as a confident analyst would.
-Lead with the headline number. Do not mention the query or these instructions."""
+Lead with the headline number. Use only the numbers returned above, and mention
+any filters, groupings, or row limits that were applied. Do not mention the
+query or these instructions."""
+
+
+def _best_measure(measures):
+    for kw in ("sales", "revenue", "amount", "price"):
+        cands = [m for m in measures if kw in m]
+        if cands:
+            return min(cands, key=len)
+    return measures[0]
 
 
 def build_system(engine):
@@ -46,37 +49,65 @@ def build_system(engine):
     tbl_lines = "\n".join(f"  {name}({', '.join(tb['columns'])})" for name, tb in tables.items())
     joins = getattr(engine, "joins", None) or ([engine.join] if getattr(engine, "join", None) else [])
     join_txt = "".join(
-        f"\n   join: {engine.fact}.{j.get('fact_key')} -> {j.get('table')}.{j.get('dim_key')}"
+        f"\n  join: {engine.fact}.{j.get('fact_key')} -> {j.get('table')}.{j.get('dim_key')}"
         for j in joins)
     cols = " ".join(f"[{c}]" for c in sorted(engine.known))
-    measures = [m.replace("_", " ") for m in engine.measures]
-    default_measure = measures[0] if measures else "revenue"
-    groupables = " ".join(f"[{c}]" for c in sorted(engine.known)
-                          if c not in measures and " id" not in c)
+    measures = [m.replace("_", " ").lower() for m in engine.measures]
+    default_measure = _best_measure(measures) if measures else "revenue"
+    dims = sorted(c for c in engine.known
+                  if c not in measures and " id" not in c and not c.endswith(" sk"))
+    groupables = " ".join(f"[{c}]" for c in dims)
+    example_dim = dims[0] if dims else "category"
+    yc = getattr(engine, "year_column", lambda: None)()
+    ycol = next((k for k, (_, col) in engine.known.items() if col == yc), None) if yc else None
     years = ""
-    yr = engine.year_range()
-    if yr:
-        lo, hi = yr
-        years = (f"Current year is {hi}; the data covers {lo} through {hi}."
-                 if lo != hi else f"The data covers {hi} only.")
-    return f"""You are Spotter, an enterprise analytics agent. A user asks a plain-language
-question about the company's data. Reply with ONLY a JSON object:
-{{"title": "short chart title", "tokens": "the search-token query"}}
+    if ycol:
+        yr = engine.year_range()
+        if yr:
+            lo, hi = yr
+            years = (f"Data range for [{ycol}]: {lo} to {hi}."
+                     if lo != hi else f"Data covers [{ycol}] = '{hi}' only.")
+        example_filter = f"[{ycol}] = '{hi}'"
+    else:
+        example_filter = f"[{example_dim}] = 'value'"
+    grammar = f"""Search token grammar (ThoughtSpot style):
+  total:            [{default_measure}]
+  grouped total:    [{default_measure}] [{example_dim}]
+  filtered total:   [{default_measure}] {example_filter}
+  ranked groups:    top 5 [{example_dim}] [{default_measure}]
+  - Listing a dimension next to a measure groups by that dimension automatically.
+  - String filter values use single quotes: [{example_dim}] = 'some value'."""
+    return f"""You are Spotter, an enterprise analytics agent. Translate the user's plain-language
+question into a search-token query over the exact schema below.
 
-Tables:
+Tables and joins:
 {tbl_lines}{join_txt}
-Columns for search tokens: {cols}
-Measures (sum these, never group by them): {" ".join(f"[{m}]" for m in measures)}
-Group by: {groupables or "(none)"}
 
-{GRAMMAR}
+Valid column tokens (use ONLY these exact names, in square brackets):
+{cols}
 
-Working habits:
-- If the question doesn't name a time period, assume the most recent complete year
-  and filter for it -- analysts always want the current picture.
-- Pick sensible columns; the default measure is [{default_measure}].
-- If the question names a filter value, apply it. Never explain yourself.
-{years}"""
+Measures (numeric; summed automatically, never group by them):
+{" ".join(f"[{m}]" for m in measures)}
+
+Dimensions (group or filter by these):
+{groupables or "(none)"}
+
+{grammar}
+
+How to build the query:
+1. Measure: match the user's metric to the closest column in Measures. If the user
+   names no metric, use [{default_measure}].
+2. Dimensions: add ONLY the business dimensions the user asks to group by or break down
+   by. Avoid surrogate keys (columns ending in id or sk) unless explicitly requested.
+3. Filters: add [column] = 'value' ONLY when the user explicitly names that value or
+   condition. Never add a default year, date, or channel filter on your own.
+4. Ranking: write top N ONLY when the user asks for a top/bottom N or a row limit.
+5. Schema check: verify every bracketed name against the valid column list above.
+   Never invent, shorten, or guess column names that are not in that list.
+{years}
+
+Reply with ONLY a JSON object (no markdown, no explanation):
+{{"title": "short chart title", "tokens": "the search-token query"}}"""
 
 
 def _post_json(url, payload, headers, timeout=60):
@@ -163,21 +194,80 @@ class HeuristicProvider:
     def _generic_plan(self, user):
         q = user.lower()
         eng = self.engine
-        md = eng.measures[0].replace("_", " ") if eng.measures else "value"
+        measures = {m.replace("_", " ").lower() for m in eng.measures}
+        md = eng.measures[0].replace("_", " ").lower() if eng.measures else "value"
         toks, title = [f"[{md}]"], f"Total {md}"
         if "top" in q:
             n = re.search(r"top\s+(\d+)", q)
             toks.insert(0, f"top {n.group(1) if n else 5}")
         group = next((c for c in sorted(eng.known)
-                      if c != md and " id" not in c and c in q), None)
+                      if c not in measures and " id" not in c and c in q), None)
         if group:
             toks.append(f"[{group}]")
             title = f"{md.title()} by {group}"
-        yr = eng.year_range()
-        if yr:
+        yc = eng.year_column()
+        ycol = next((k for k, (_, col) in eng.known.items() if col == yc), None) if yc else None
+        if ycol:
+            yr = eng.year_range()
             m = re.search(r"\b(20\d\d)\b", q)
-            toks.append(f"[year] = '{m.group(1) if m else yr[1]}'")
+            toks.append(f"[{ycol}] = '{m.group(1) if m else (yr[1] if yr else '2025')}'")
         return json.dumps({"title": title, "tokens": " ".join(toks)})
+
+
+def validate_select(sql):
+    s = (sql or "").strip().rstrip(";").strip()
+    if not s.upper().startswith("SELECT") or ";" in s:
+        raise ValueError("Only a single read-only SELECT statement is allowed")
+    return s
+
+
+def build_sql_system(engine):
+    """Prompt for direct-SQL planning over the Snowflake schema."""
+    tables = engine.tables["tables"]
+    tbl_lines = "\n".join(
+        f"  {name.upper()}({', '.join(c.upper() for c in tb['columns'])})"
+        for name, tb in tables.items())
+    joins = getattr(engine, "joins", None) or []
+    join_txt = "".join(
+        f"\n  join: {engine.fact.upper()}.{j.get('fact_key')} = {j.get('table').upper()}.{j.get('dim_key')}"
+        for j in joins)
+    measures = [m.replace("_", " ").lower() for m in engine.measures]
+    default_measure = _best_measure(measures) if measures else "revenue"
+    cols = " ".join(f"[{c}]" for c in sorted(engine.known))
+    rest = getattr(engine, "rest", None)
+    fq = f"{rest.database}.{rest.schema}" if rest else engine.fact
+    return f"""You are Spotter, an enterprise analytics agent. Write ONE read-only Snowflake SQL SELECT query
+to answer the user's question over this exact schema (database.schema = {fq}):
+
+Tables (fact + dimensions):
+{tbl_lines}{join_txt}
+
+Available token names (alias your output columns to these exact names):
+{cols}
+
+Measures (always aggregate with SUM, never group by them):
+{" ".join(f"[{m}]" for m in measures)}
+Never use AVG, COUNT, MIN, MAX, or ratios even if asked for an average — sum the measure instead.
+
+Rules:
+1. Snowflake identifiers are UPPERCASE. Always write table and column names in UPPERCASE inside
+   double quotes (e.g. "CATALOG_SALES", "CS_SALES_PRICE") using the full {fq}.TABLE path.
+   Never lowercase quoted identifiers like "catalog_sales". Use aliases f (fact) and d1, d2, ...
+2. Alias the main measure to its exact token name, e.g. SUM(f."CS_SALES_PRICE") AS "cs sales price",
+   and alias dimension columns to their token names, e.g. d1."I_CATEGORY" AS "i category".
+3. Match the user's metric to the closest measure; if none is named, use [{default_measure}].
+4. Group ONLY by dimensions the user asked for. Filter ONLY on values the user explicitly named
+   (never add a default year or channel filter). Add LIMIT N ONLY when the user asks for top/bottom N.
+5. Check every column against the schema above. Never invent columns.
+
+Reply with ONLY a JSON object (no markdown, no explanation):
+{{"title": "short chart title",
+  "sql": "SELECT ...",
+  "measure": "{default_measure}",
+  "dimensions": ["dimension token"],
+  "filters": [{{"column": "year token", "op": "=", "value": "value"}}],
+  "top": null}}
+"filters" and "top" must describe ONLY what the user explicitly asked for (empty list / null otherwise)."""
 
 
 def pick_provider(engine=None):
@@ -194,27 +284,54 @@ class Agent:
     def __init__(self, engine, provider=None):
         self.engine = engine
         self.provider = provider or pick_provider(engine)
-        self.system = build_system(engine)
+        self.sql_mode = bool(getattr(engine, "sql_mode", False))
+        self.system = build_sql_system(engine) if self.sql_mode else build_system(engine)
+        self.last_audit_query = ""
 
     def plan(self, question):
         if isinstance(self.provider, HeuristicProvider):
+            print(f"[agent] offline planner: {question}", file=sys.stderr, flush=True)
             raw = self.provider.complete(self.system, question)
         else:
+            model = getattr(self.provider, "model", "")
+            t0 = time.time()
+            print(f"[agent] asking {self.provider.name} ({model}) to plan: {question}", file=sys.stderr, flush=True)
             try:
                 raw = self.provider.complete(self.system, question)
+                print(f"[agent] planned in {time.time() - t0:.1f}s", file=sys.stderr, flush=True)
             except Exception as e:
                 print(f"[agent] {self.provider.name} planning call failed "
-                      f"({str(e)[:120]}); using the offline planner", file=sys.stderr)
+                      f"(model={model}: {str(e)[:120]}); using the offline planner", file=sys.stderr, flush=True)
                 raw = HeuristicProvider(self.engine).complete(self.system, question)
         m = re.search(r"\{.*\}", raw or "", re.DOTALL)
         try:
             spec = json.loads(m.group(0)) if m else {}
         except json.JSONDecodeError:
             spec = {}
+        sql = spec.get("sql", "")
+        if sql and self.sql_mode:
+            try:
+                sql = validate_select(sql)
+            except ValueError as e:
+                print(f"[agent] rejected unsafe SQL ({e}); falling back to tokens", file=sys.stderr, flush=True)
+                sql = ""
+            if sql:
+                measure = spec.get("measure") or (
+                    self.engine.measures[0].replace("_", " ").lower() if self.engine.measures else "value")
+                parts = [f"top {int(spec['top'])}"] if spec.get("top") else []
+                parts.append(f"[{measure}]")
+                parts += [f"[{d}]" for d in spec.get("dimensions", [])]
+                for f in spec.get("filters", []):
+                    parts.append(f"[{f['column']}] {f.get('op', '=')} '{f['value']}'")
+                self.last_audit_query = " ".join(parts)
+                print(f"[agent] planned SQL ({len(sql)} chars): {sql[:140]}...", file=sys.stderr, flush=True)
+                return sql, spec.get("title", "Answer")
+        self.last_audit_query = ""
         tokens, title = spec.get("tokens", ""), spec.get("title", "Answer")
         if not tokens:  # unparseable plan -> safe generic over the loaded schema
-            fb = self.engine.measures[0].replace("_", " ") if self.engine.measures else "value"
+            fb = self.engine.measures[0].replace("_", " ").lower() if self.engine.measures else "value"
             tokens, title = f"[{fb}]", f"Total {fb}"
+        print(f"[agent] planned tokens: {tokens[:160]}", file=sys.stderr, flush=True)
         return tokens, title
 
     def narrate(self, question, tokens, result):
@@ -222,16 +339,18 @@ class Agent:
         rows, cols = res["data_rows"], res["column_names"]
         shown = rows[:8]
         if not isinstance(self.provider, HeuristicProvider):
+            t0 = time.time()
             try:
                 text = self.provider.complete(
                     "You write one-paragraph analytics answers.",
                     NARRATE.format(question=question, tokens=tokens, columns=cols,
                                    rows="\n".join(str(r) for r in shown) or "(no rows)"))
                 if text and text.strip():
+                    print(f"[agent] narrated in {time.time() - t0:.1f}s", file=sys.stderr, flush=True)
                     return text.strip()
             except Exception as e:
                 print(f"[agent] {self.provider.name} narration call failed "
-                      f"({str(e)[:120]}); using the template", file=sys.stderr)
+                      f"({str(e)[:120]}); using the template", file=sys.stderr, flush=True)
         # template narration (offline mode or LLM failure)
         year = re.search(r"'(20\d\d)'", tokens)
         when = f" in {year.group(1)}" if year else ""

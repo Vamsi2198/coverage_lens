@@ -25,7 +25,8 @@ def mcp_url(base=MCP_BASE, api_version=API_VERSION, raw=True):
 @dataclass
 class Answer:
     title: str = ""
-    query: str = ""                 # search tokens, e.g. "[sales] [region]"
+    query: str = ""                 # search tokens or SQL, e.g. "[sales] [region]"
+    audit_query: str = ""           # token form of the scope when query is raw SQL
     data_source_id: str = ""
     answer_id: str = ""
     iframe_url: str = ""
@@ -114,6 +115,7 @@ def _answer_from(u):
     a = Answer(
         title=u.get("answer_title") or u.get("title", ""),
         query=u.get("answer_query") or md.get("sage_query", ""),
+        audit_query=u.get("audit_query") or md.get("audit_query", ""),
         data_source_id=u.get("answer_data_source_id") or md.get("worksheet_id", ""),
         answer_id=u.get("answer_id", ""),
         iframe_url=u.get("iframe_url", ""),

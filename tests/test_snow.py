@@ -1,11 +1,17 @@
 """Tests for the Snowflake adapter: SQL translation, measure sniffing,
 multi-join star schemas — all against a fake REST client, no network."""
+import base64
+import io
+import json
 import os
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from lens.snow import SnowError, SnowflakeREST  # noqa: E402
 from live.snow_engine import SnowflakeEngine, QueryError  # noqa: E402
 
 
@@ -101,12 +107,107 @@ class TestSnowflakeEngine(unittest.TestCase):
         self.assertTrue(any(q.startswith("What was total") for q in qs))  # clean baseline
         self.assertLessEqual(len(qs), 6)
 
+    def test_offline_planner_generates_executable_snowflake_tokens(self):
+        from live.agent import Agent, HeuristicProvider
+        agent = Agent(self.eng, HeuristicProvider(self.eng))
+        for q in ("Amount by month", "Amount by item category"):
+            tokens, _ = agent.plan(q)
+            out = self.eng.search(tokens)["contents"][0]
+            self.assertTrue(out["data_rows"])
+
+    def test_sql_mode_executes_raw_select(self):
+        eng = SnowflakeEngine(rest=self.fake, table="SALES", joins=JOINS, sql_mode=True)
+        self.fake.rows = lambda sql: (["REGION", "SUM(AMOUNT)"], [["West", 100.0]])
+        out = eng.search('SELECT o."REGION", SUM(o."AMOUNT") FROM DEMO_DB.DEMO_SCHEMA."SALES" o GROUP BY 1')["contents"][0]
+        self.assertEqual(out["column_names"], ["region", "sum(amount)"])
+        self.assertEqual(out["data_rows"], [["West", 100.0]])
+
     def test_interface_matches_demo_engine(self):
         for attr in ("tables", "fact", "join", "joins", "dim", "columns", "measures",
                      "known", "col_table", "auto_config"):
             self.assertTrue(hasattr(self.eng, attr), attr)
         self.assertTrue(callable(self.eng.search))
         self.assertTrue(callable(self.eng.year_range))
+
+
+class FakeResponse(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+
+class TestSnowflakeRESTAuth(unittest.TestCase):
+    def setUp(self):
+        self.env_patch = mock.patch.dict(os.environ, {
+            "SNOWFLAKE_ACCOUNT": "org-acct", "SNOWFLAKE_USER": "alice@example.com",
+            "SNOWFLAKE_PASSWORD": "secret", "SNOWFLAKE_PASSCODE": "",
+            "SNOWFLAKE_PRIVATE_KEY": "",
+        })
+        self.env_patch.start()
+        self.addCleanup(self.env_patch.stop)
+
+    def test_login_surfaces_mfa_error_message(self):
+        payload = {"success": False, "message": "Failed to authenticate: MFA with TOTP is required.",
+                   "data": {"nextAction": "RETRY_LOGIN"}}
+        sf = SnowflakeREST(private_key="")
+        with mock.patch("urllib.request.urlopen", return_value=FakeResponse(json.dumps(payload).encode())):
+            with self.assertRaises(SnowError) as ctx:
+                sf._login()
+        self.assertIn("MFA with TOTP is required", str(ctx.exception))
+        self.assertNotIn("returned no token", str(ctx.exception))
+
+    def test_login_sends_passcode(self):
+        payload = {"success": True, "data": {"token": "tok-1"}}
+        sf = SnowflakeREST(private_key="", passcode="123456")
+        with mock.patch("urllib.request.urlopen", return_value=FakeResponse(json.dumps(payload).encode())) as m:
+            sf._login()
+        body = json.loads(m.call_args[0][0].data.decode())["data"]
+        self.assertEqual(body["PASSCODE"], "123456")
+        self.assertEqual(body["EXT_AUTHN_DUO_METHOD"], "passcode")
+        self.assertEqual(sf._token, "tok-1")
+
+    def test_explicit_empty_password_selects_keypair(self):
+        sf = SnowflakeREST(password="", private_key="some_key.p8")
+        self.assertTrue(sf.use_key)
+        sf_auth = SnowflakeREST(password="secret", private_key="some_key.p8")
+        self.assertFalse(sf_auth.use_key)
+        with mock.patch.dict(os.environ, {"SNOWFLAKE_AUTH": "keypair"}):
+            self.assertTrue(SnowflakeREST(private_key="some_key.p8").use_key)
+
+    def test_jwt_claims_include_fingerprint_and_uppercase_user(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        pem = key.private_bytes(serialization.Encoding.PEM,
+                                serialization.PrivateFormat.PKCS8,
+                                serialization.NoEncryption())
+        with tempfile.NamedTemporaryFile("wb", suffix=".p8", delete=False) as f:
+            f.write(pem)
+            path = f.name
+        self.addCleanup(os.unlink, path)
+        sf = SnowflakeREST(password="", private_key=path)
+        payload = sf._jwt().split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        self.assertEqual(claims["sub"], "ORG-ACCT.ALICE@EXAMPLE.COM")
+        self.assertRegex(claims["iss"], r"^ORG-ACCT\.ALICE@EXAMPLE\.COM\.SHA256:[A-Za-z0-9+/=]+$")
+        with mock.patch("urllib.request.urlopen", return_value=FakeResponse(b"{}")) as m:
+            sf.rows("SELECT 1")
+        headers = m.call_args[0][0].headers
+        self.assertEqual(headers["X-snowflake-authorization-token-type"], "KEYPAIR_JWT")
+
+    def test_sqlapi_treats_090001_as_success(self):
+        payload = {"code": "090001", "message": "Statement executed successfully.",
+                   "resultSetMetaData": {"rowType": [{"name": "A", "type": "fixed", "scale": 0},
+                                                     {"name": "B", "type": "text"}]},
+                   "data": [["2001", "x"]]}
+        sf = SnowflakeREST(password="", private_key="dummy.p8")
+        with mock.patch.object(sf, "_token_header", return_value="Bearer x"), \
+                mock.patch("urllib.request.urlopen", return_value=FakeResponse(json.dumps(payload).encode())):
+            cols, rows = sf.rows("SELECT 2001, 'x'")
+        self.assertEqual(cols, ["A", "B"])
+        self.assertEqual(rows, [[2001, "x"]])
 
 
 if __name__ == "__main__":

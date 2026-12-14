@@ -19,6 +19,7 @@ schema. Joins come from (in priority order): the `joins` constructor arg,
 """
 import json
 import os
+import sys
 
 from lens import tokens as tk
 from lens.snow import SnowflakeREST, SnowError
@@ -47,8 +48,12 @@ def _sql_type(sf_type):
 class SnowflakeEngine:
     """Drop-in replacement for live.engine.Engine backed by Snowflake."""
 
-    def __init__(self, rest=None, table=None, joins=None):
+    def __init__(self, rest=None, table=None, joins=None, sql_mode=None):
         self.rest = rest or SnowflakeREST()
+        self.sql_mode = (os.environ.get("SNOWFLAKE_SQL_MODE", "").lower() in ("1", "true", "yes")
+                         if sql_mode is None else bool(sql_mode))
+        print(f"[engine] loading Snowflake schema for {self.rest.database}.{self.rest.schema}...",
+              file=sys.stderr, flush=True)
         try:
             self.table = (table or os.environ.get("SNOWFLAKE_TABLE", "")
                           or self.rest.tables()[0]).upper()
@@ -112,6 +117,8 @@ class SnowflakeEngine:
             "questions": self._demo_questions(md, scope),
         }
         self._write_config()
+        print(f"[engine] ready: {self.table} ({len(self.measures)} measures, {len(self.joins)} joins)",
+              file=sys.stderr, flush=True)
 
     def _demo_questions(self, md, scope):
         """Starter questions engineered to show off each coverage behavior on
@@ -300,7 +307,9 @@ class SnowflakeEngine:
         return sql, params, attrs, measures
 
     def search(self, query, record_size=RECORD_LIMIT_DEFAULT):
-        """Execute a search-token query; return the REST v2 searchdata shape."""
+        """Execute a search-token or raw SELECT query; return the REST v2 searchdata shape."""
+        if isinstance(query, str) and query.lstrip().upper().startswith("SELECT"):
+            return self._search_sql(query, record_size)
         try:
             sql, params, attrs, measures = self._build_sql(query, record_size)
             _, rows = self.rest.rows(sql) if not params else self._run_params(sql, params)
@@ -320,6 +329,22 @@ class SnowflakeEngine:
                               "available_data_row_count": len(rows),
                               "record_size": record_size,
                               "truncated": truncated}]}
+
+    def _search_sql(self, sql, record_size):
+        try:
+            sf_cols, rows = self.rest.rows(sql)
+        except SnowError as e:
+            raise QueryError(str(e)) from None
+        for r in rows:
+            for i, v in enumerate(r):
+                if isinstance(v, float):
+                    r[i] = round(v, 2)
+        cols = [c.lower().replace("_", " ") for c in sf_cols]
+        return {"contents": [{"column_names": cols, "data_rows": rows[:record_size],
+                              "returned_data_row_count": len(rows[:record_size]),
+                              "available_data_row_count": len(rows),
+                              "record_size": record_size,
+                              "truncated": len(rows) >= record_size}]}
 
     def _run_params(self, sql, params):
         """Inline-quote bind values (single-quote escaped) before sending."""

@@ -15,7 +15,7 @@ class MCPError(RuntimeError):
 
 
 class MCPClient:
-    def __init__(self, url, headers=None, timeout=60):
+    def __init__(self, url, headers=None, timeout=180):
         self.url = url
         self.base_headers = dict(headers or {})
         self.timeout = timeout

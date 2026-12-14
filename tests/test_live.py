@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 from lens.app import Lens  # noqa: E402
-from live.agent import Agent, HeuristicProvider  # noqa: E402
+from live.agent import Agent, HeuristicProvider, validate_select  # noqa: E402
 from live.engine import Engine  # noqa: E402
 from mock import mock_thoughtspot as mock_ts  # noqa: E402
 
@@ -82,6 +82,88 @@ class TestAgent(unittest.TestCase):
         tokens, title = a.plan("Total revenue in 2025")
         text = a.narrate("Total revenue in 2025", tokens, e.search(tokens))
         self.assertIn("40,111,64", text.replace(".", ","))  # real computed total
+
+    def test_sql_mode_plan_and_audit(self):
+        from lens.spotter import Answer
+        from lens.coverage import assess
+
+        class SqlEngine(Engine):
+            sql_mode = True
+
+        class FakeLlm:
+            name = "fake-llm"
+
+            def complete(self, system, user):
+                if user.startswith("You are Spotter, an enterprise analytics agent. The user asked"):
+                    return "Sports leads."
+                return json.dumps({
+                    "title": "Top region",
+                    "sql": 'SELECT o."REGION" AS "region", SUM(o."REVENUE") AS "revenue" FROM ORDERS o GROUP BY 1 LIMIT 1',
+                    "measure": "revenue", "dimensions": ["region"], "filters": [], "top": 1,
+                })
+
+        eng = SqlEngine()
+        agent = Agent(eng, FakeLlm())
+        sql, title = agent.plan("Top region by revenue")
+        self.assertTrue(sql.startswith("SELECT"))
+        self.assertEqual(agent.last_audit_query, "top 1 [revenue] [region]")
+        with self.assertRaises(ValueError):
+            validate_select("DROP TABLE orders")
+        with self.assertRaises(ValueError):
+            validate_select("SELECT 1; DELETE FROM orders")
+
+        class StubRest:
+            def searchdata(self, query, ds):
+                if query.startswith("SELECT"):
+                    return type("R", (), {"rows": [["West", 100.0]], "columns": ["region", "revenue"],
+                                          "truncated": False,
+                                          "numeric_columns": lambda s: ["revenue"],
+                                          "total": lambda s, c: 100.0})()
+                val = 150.0 if query == "[revenue]" else 100.0
+                return type("R", (), {"rows": [[val]], "columns": ["total revenue"],
+                                      "truncated": False,
+                                      "numeric_columns": lambda s: ["total revenue"],
+                                      "total": lambda s, c: val})()
+
+        rep = assess("Top region by revenue",
+                     Answer(title=title, query=sql, audit_query=agent.last_audit_query),
+                     "West leads the top 1 region.", StubRest(), {"measures": ["revenue"]})
+        self.assertEqual(rep.status, "ok")
+        self.assertAlmostEqual(rep.denominator_value, 150.0)
+        self.assertTrue(any(s.cause == "TOP_N_CUTOFF" for s in rep.slices))
+
+    def test_session_fallback_uses_engine_measure_not_revenue(self):
+        from live import live_thoughtspot as lt
+        from live.engine import QueryError
+
+        class SnowLikeEngine:
+            measures = ["CS_SALES_PRICE"]
+            auto_config = {"measures": ["cs sales price"]}
+
+            def search(self, query):
+                if query == "[cs sales price]":
+                    return {"contents": [{"column_names": ["total cs sales price"],
+                                          "data_rows": [[10.0]], "returned_data_row_count": 1,
+                                          "available_data_row_count": 1, "record_size": 5000,
+                                          "truncated": False}]}
+                raise QueryError("Unknown column")
+
+        class FakeAgent:
+            class provider:
+                name = "fake"
+
+            def narrate(self, *a):
+                return "ok"
+
+        old_engine, old_agent = lt.ENGINE, lt.AGENT
+        self.addCleanup(setattr, lt, "ENGINE", old_engine)
+        self.addCleanup(setattr, lt, "AGENT", old_agent)
+        lt.ENGINE, lt.AGENT = SnowLikeEngine(), FakeAgent()
+        sid = "s-test"
+        lt.SESSIONS[sid] = {"ds": "d", "polls": 1, "plan": ("[cs sales price] [year] = '1999'", "t"),
+                            "question": "q"}
+        out = lt.session_updates(sid, raw=True)
+        self.assertTrue(out["is_done"])
 
 
 class TestLensOnLiveBackend(unittest.TestCase):

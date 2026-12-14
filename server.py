@@ -135,6 +135,7 @@ def main():
     STATE["info"] = {"host": lens.rest.host_header,
                      "mcp_server": (lens.mcp.server_info or {}).get("serverInfo", {}),
                      "mcp_api_version": settings.api_version,
+                     "engine": "snowflake" if os.environ.get("SNOWFLAKE_ACCOUNT") else "local",
                      "data_source_id": settings.config.get("data_source_id", "")}
     if a.mock or a.live_agent:
         lens.spotter.poll_interval = 0.1

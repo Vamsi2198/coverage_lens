@@ -33,22 +33,21 @@
   "treat_as_requested": [],
   "scope_columns": [
     "i category",
+    "cc company name",
+    "cc division name",
+    "cc name",
+    "cc street name",
     "d day name",
     "d quarter name",
     "i product name",
-    "i class",
-    "i brand",
-    "d current day",
-    "d current month",
-    "d current quarter",
-    "d current week"
+    "cc street type",
+    "cc class"
   ],
   "questions": [
     "What was cs sales price by i category?",
-    "What was cs sales price by d day name?",
+    "What was cs sales price by cc company name?",
     "Top 5 i category by cs sales price",
-    "What was total cs sales price in 2000?",
-    "What was cs sales price by i category in 2000?"
+    "What was total cs sales price?"
   ],
   "source": "snowflake:TPCDS_10TB.TPCDS_SF10TCL.CATALOG_SALES",
   "tables": {
@@ -63,6 +62,11 @@
         "table": "ITEM",
         "fact_key": "CS_ITEM_SK",
         "dim_key": "I_ITEM_SK"
+      },
+      {
+        "table": "CALL_CENTER",
+        "fact_key": "CS_CALL_CENTER_SK",
+        "dim_key": "CC_CALL_CENTER_SK"
       }
     ]
   }

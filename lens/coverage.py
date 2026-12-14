@@ -18,6 +18,8 @@ they don't pretend to grade the answer.
 
 Every number here comes from searchdata (deterministic). No LLM call.
 """
+import sys
+import time
 from dataclasses import dataclass, field, asdict
 
 from . import tokens as tk
@@ -116,13 +118,16 @@ class Prober:
         self.rest, self.ds, self.log = rest, ds, log
 
     def run(self, purpose, query):
+        t0 = time.time()
         try:
             res = self.rest.searchdata(query, self.ds)
             self.log.append({"purpose": purpose, "query": query, "rows": len(res.rows),
                              "truncated": res.truncated})
+            print(f"[probe] {time.time() - t0:.1f}s ({len(res.rows)} row(s)): {purpose}", file=sys.stderr, flush=True)
             return res
         except RestError as e:
             self.log.append({"purpose": purpose, "query": query, "error": str(e)})
+            print(f"[probe] failed ({time.time() - t0:.1f}s): {purpose}: {e}", file=sys.stderr, flush=True)
             raise
 
 
@@ -162,7 +167,7 @@ def assess(question, answer, narration, rest, config=None):
         return rep
     ds = answer.data_source_id or config.get("data_source_id")
     pr = Prober(rest, ds, rep.probes)
-    toks = tk.parse(answer.query)
+    toks = tk.parse(answer.audit_query or answer.query)
 
     try:
         A = pr.run("reproduce the answer", answer.query)

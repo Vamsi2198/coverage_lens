@@ -1,7 +1,9 @@
 """Wiring: settings from the environment, one-question and batch runs."""
 import json
 import os
+import sys
 import threading
+import time
 from collections import Counter
 
 from .coverage import assess
@@ -22,6 +24,7 @@ class Settings:
         self.api_version = e.get("TS_MCP_API_VERSION", "2026-05-01")
         self.raw = e.get("TS_MCP_RAW", "1") == "1"
         self.data_source_id = e.get("TS_DATA_SOURCE_ID", "")
+        self.timeout = int(e.get("LENS_HTTP_TIMEOUT", "180"))
         cfg_path = e.get("LENS_CONFIG", "")
         self.config = {}
         if cfg_path and os.path.exists(cfg_path):
@@ -55,12 +58,13 @@ def load_dotenv(path=None):
 class Lens:
     def __init__(self, settings: Settings):
         self.s = settings
-        self.rest = ThoughtSpotREST(settings.host, token=settings.token or None)
+        self.rest = ThoughtSpotREST(settings.host, token=settings.token or None, timeout=settings.timeout)
         if not self.rest.token:
             self.rest.login(settings.username, settings.password or None, settings.secret_key or None)
         self.mcp = MCPClient(
             mcp_url(settings.mcp_base, settings.api_version, settings.raw),
             headers={"Authorization": f"Bearer {self.rest.token}", "x-ts-host": self.rest.host_header},
+            timeout=settings.timeout,
         )
         self.mcp.initialize()
         self.spotter = SpotterSession(self.mcp)
@@ -76,7 +80,11 @@ class Lens:
         if not tr.answers:
             return {"question": question, "status": "no_answer", "narration": tr.narration,
                     "steps": tr.steps, "elapsed_s": tr.elapsed_s, "timed_out": tr.timed_out}
+        t0 = time.time()
+        print(f"[lens] answer ready in {tr.elapsed_s}s; starting coverage audit...", file=sys.stderr, flush=True)
         rep = assess(question, tr.answers[0], tr.narration, self.rest, self.s.config)
+        print(f"[lens] coverage audit finished in {time.time() - t0:.1f}s ({len(rep.probes)} probes)",
+              file=sys.stderr, flush=True)
         out = rep.to_dict()
         out.update({"steps": tr.steps, "elapsed_s": tr.elapsed_s, "timed_out": tr.timed_out,
                     "iframe_url": tr.answers[0].iframe_url, "extra_answers": len(tr.answers) - 1})

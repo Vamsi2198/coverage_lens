@@ -17,7 +17,7 @@ class RestError(RuntimeError):
 
 
 class ThoughtSpotREST:
-    def __init__(self, host, token=None, timeout=60, record_size=5000):
+    def __init__(self, host, token=None, timeout=180, record_size=5000):
         self.host = host.rstrip("/")
         if not self.host.startswith("http"):
             self.host = "https://" + self.host

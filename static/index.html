@@ -120,7 +120,7 @@ const pill = v => v === true ? '<span class="pill yes">yes</span>' : v === false
 fetch("/api/health").then(r=>r.json()).then(h=>{
   const m=$("#mode");
   m.textContent = h.mode === "mock" ? "mock instance · seeded data"
-    : h.mode === "live-agent" ? "live agent · local engine · seeded data"
+    : h.mode === "live-agent" ? `live agent · ${h.engine === "snowflake" ? "snowflake" : "local engine · seeded data"}`
     : "thoughtspot · " + h.host;
   m.className = "badge " + (h.mode === "mock" ? "mock" : "live");
 });
@@ -160,11 +160,14 @@ function render(d){
   const toks = (d.answer_query.match(/top\s+\d+|\[[^\]]+\](?:\s*(?:!=|>=|<=|=|>|<)\s*(?:'[^']*'|-?\d+(?:\.\d+)?)|\.(?:'[^']*'|\w+))?|'[^']*'/gi) || []);
   const reqText = d.requested_filters.length ? d.requested_filters.map(f=>`<code>${esc(f)}</code>`).join(" ") : "none";
   const silent = d.silent_excluded_share;
+  const isSql = /^\s*select\b/i.test(d.answer_query || "");
   return `
   <div class="card">
     <p class="label">What a relay host receives as text</p>
     <div class="relay">${esc(d.narration)}</div>
-    <div class="tokens">${toks.map(t=>`<span class="tok ${unreq.has(t.trim())?"unreq":""}" title="${unreq.has(t.trim())?"Not named in your question":""}">${esc(t)}</span>`).join("")}</div>
+    <p class="label" style="margin-top:16px">LLM-written query${isSql ? " (Snowflake SQL)" : " (search tokens)"}</p>
+    <pre style="margin:6px 0 4px">${esc(d.answer_query)}</pre>
+    ${isSql ? "" : `<div class="tokens">${toks.map(t=>`<span class="tok ${unreq.has(t.trim())?"unreq":""}" title="${unreq.has(t.trim())?"Not named in your question":""}">${esc(t)}</span>`).join("")}</div>`}
   </div>
   <div class="card">
     <p class="label">Coverage of the population you asked about</p>
