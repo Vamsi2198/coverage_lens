@@ -47,7 +47,8 @@
     "What was cs sales price by i category?",
     "What was cs sales price by cc company name?",
     "Top 5 i category by cs sales price",
-    "What was total cs sales price?"
+    "What was total cs sales price in 2002?",
+    "What was cs sales price by i category in 2002?"
   ],
   "source": "snowflake:TPCDS_10TB.TPCDS_SF10TCL.CATALOG_SALES",
   "tables": {

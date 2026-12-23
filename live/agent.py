@@ -224,10 +224,12 @@ def validate_select(sql):
 def build_sql_system(engine):
     """Prompt for direct-SQL planning over the Snowflake schema."""
     tables = engine.tables["tables"]
-    tbl_lines = "\n".join(
-        f"  {name.upper()}({', '.join(c.upper() for c in tb['columns'])})"
-        for name, tb in tables.items())
     joins = getattr(engine, "joins", None) or []
+    alias_of = {engine.fact.lower(): "f"}
+    alias_of.update({j["table"].lower(): f"d{i + 1}" for i, j in enumerate(joins)})
+    tbl_lines = "\n".join(
+        f"  {name.upper()} (alias {alias_of.get(name, 'd1')}): {', '.join(c.upper() for c in tb['columns'])}"
+        for name, tb in tables.items())
     join_txt = "".join(
         f"\n  join: {engine.fact.upper()}.{j.get('fact_key')} = {j.get('table').upper()}.{j.get('dim_key')}"
         for j in joins)
@@ -258,7 +260,8 @@ Rules:
 3. Match the user's metric to the closest measure; if none is named, use [{default_measure}].
 4. Group ONLY by dimensions the user asked for. Filter ONLY on values the user explicitly named
    (never add a default year or channel filter). Add LIMIT N ONLY when the user asks for top/bottom N.
-5. Check every column against the schema above. Never invent columns.
+5. Reference every column ONLY through the alias of the table that owns it (for example,
+   I_PRODUCT_NAME is on ITEM, so write d1."I_PRODUCT_NAME", never f."I_PRODUCT_NAME").
 
 Reply with ONLY a JSON object (no markdown, no explanation):
 {{"title": "short chart title",
@@ -308,31 +311,57 @@ class Agent:
             spec = json.loads(m.group(0)) if m else {}
         except json.JSONDecodeError:
             spec = {}
-        sql = spec.get("sql", "")
-        if sql and self.sql_mode:
-            try:
-                sql = validate_select(sql)
-            except ValueError as e:
-                print(f"[agent] rejected unsafe SQL ({e}); falling back to tokens", file=sys.stderr, flush=True)
-                sql = ""
-            if sql:
-                measure = spec.get("measure") or (
-                    self.engine.measures[0].replace("_", " ").lower() if self.engine.measures else "value")
-                parts = [f"top {int(spec['top'])}"] if spec.get("top") else []
-                parts.append(f"[{measure}]")
-                parts += [f"[{d}]" for d in spec.get("dimensions", [])]
-                for f in spec.get("filters", []):
-                    parts.append(f"[{f['column']}] {f.get('op', '=')} '{f['value']}'")
-                self.last_audit_query = " ".join(parts)
-                print(f"[agent] planned SQL ({len(sql)} chars): {sql[:140]}...", file=sys.stderr, flush=True)
-                return sql, spec.get("title", "Answer")
+        accepted = self._accept_sql_spec(spec) if self.sql_mode else None
+        if accepted:
+            return accepted
         self.last_audit_query = ""
         tokens, title = spec.get("tokens", ""), spec.get("title", "Answer")
         if not tokens:  # unparseable plan -> safe generic over the loaded schema
-            fb = self.engine.measures[0].replace("_", " ").lower() if self.engine.measures else "value"
+            fb = (_best_measure([m.replace("_", " ").lower() for m in self.engine.measures])
+                  if self.engine.measures else "value")
             tokens, title = f"[{fb}]", f"Total {fb}"
         print(f"[agent] planned tokens: {tokens[:160]}", file=sys.stderr, flush=True)
         return tokens, title
+
+    def _accept_sql_spec(self, spec):
+        sql = spec.get("sql", "")
+        if not sql:
+            return None
+        try:
+            sql = validate_select(sql)
+        except ValueError as e:
+            print(f"[agent] rejected unsafe SQL ({e}); falling back to tokens", file=sys.stderr, flush=True)
+            return None
+        measure = spec.get("measure") or (
+            _best_measure([m.replace("_", " ").lower() for m in self.engine.measures])
+            if self.engine.measures else "value")
+        parts = [f"top {int(spec['top'])}"] if spec.get("top") else []
+        parts.append(f"[{measure}]")
+        parts += [f"[{d}]" for d in spec.get("dimensions", [])]
+        for f in spec.get("filters", []):
+            parts.append(f"[{f['column']}] {f.get('op', '=')} '{f['value']}'")
+        self.last_audit_query = " ".join(parts)
+        print(f"[agent] planned SQL ({len(sql)} chars): {sql[:140]}...", file=sys.stderr, flush=True)
+        return sql, spec.get("title", "Answer")
+
+    def repair_sql(self, question, bad_sql, error):
+        """One-shot self-correction when Snowflake rejects the LLM's SQL."""
+        if not self.sql_mode or isinstance(self.provider, HeuristicProvider):
+            return None
+        prompt = (f"{self.system}\n\nYour previous SQL for the question '{question}' failed on Snowflake "
+                  f"with this error:\n{error}\n\nPrevious SQL:\n{bad_sql}\n\n"
+                  f"Fix the error and reply with ONLY the same JSON object.")
+        try:
+            raw = self.provider.complete("You fix Snowflake SQL queries.", prompt)
+            m = re.search(r"\{.*\}", raw or "", re.DOTALL)
+            spec = json.loads(m.group(0)) if m else {}
+        except Exception as e:
+            print(f"[agent] SQL repair call failed ({e})", file=sys.stderr, flush=True)
+            return None
+        fixed = self._accept_sql_spec(spec)
+        if fixed:
+            print("[agent] applied repaired SQL", file=sys.stderr, flush=True)
+        return fixed
 
     def narrate(self, question, tokens, result):
         res = result["contents"][0]

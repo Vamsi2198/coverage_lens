@@ -66,10 +66,18 @@ def session_updates(sid, raw):
         result = ENGINE.search(query)
     except QueryError as e:
         if isinstance(query, str) and query.lstrip().upper().startswith("SELECT"):
-            raise  # surface the LLM's SQL error honestly instead of answering a different measure
-        print(f"[agent] answer query failed ({e}); trying fallback measure", file=sys.stderr, flush=True)
-        fallback = (getattr(ENGINE, "measures", None) or ["revenue"])[0].replace("_", " ").lower()
-        result = ENGINE.search(f"[{fallback}]")
+            repaired = AGENT.repair_sql(s["question"], query, str(e))
+            if not repaired:
+                raise  # surface the LLM's SQL error honestly instead of answering a different measure
+            print(f"[agent] SQL failed ({str(e)[:100]}); retrying with repaired SQL...", file=sys.stderr, flush=True)
+            query, title = repaired
+            s["plan"] = (query, title)
+            s["audit_query"] = getattr(AGENT, "last_audit_query", "")
+            result = ENGINE.search(query)
+        else:
+            print(f"[agent] answer query failed ({e}); trying fallback measure", file=sys.stderr, flush=True)
+            fallback = (getattr(ENGINE, "measures", None) or ["revenue"])[0].replace("_", " ").lower()
+            result = ENGINE.search(f"[{fallback}]")
     nrows = len(result["contents"][0]["data_rows"])
     print(f"[agent] answer query returned {nrows} row(s) in {time.time() - t0:.1f}s; writing narration...",
           file=sys.stderr, flush=True)

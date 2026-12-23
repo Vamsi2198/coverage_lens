@@ -1,0 +1,181 @@
+================================================================================
+COVERAGE LENS CORE LOGIC: HOW GAPS ARE IDENTIFIED AFTER THE LLM RETURNS ROWS
+================================================================================
+
+Once the LLM has produced a query and rows have come back from the engine,
+Coverage Lens (lens/coverage.py) takes over. No LLM is used in any step below.
+
+
+INPUTS TO THE AUDIT
+--------------------------------------------------------------------------------
+  question     : the user's original plain-language question
+  answer.query : the exact query the LLM wrote (SQL or search tokens)
+  audit_query  : token form of the LLM's intended scope (measure, dims, filters)
+  narration    : the LLM's written summary of the rows
+
+
+STEP 1 - REPRODUCE THE ANSWER AND GET G (RETURNED TOTAL)
+--------------------------------------------------------------------------------
+Coverage Lens re-runs the LLM's exact query (probe: "reproduce the answer") and
+sums the numeric measure column across all returned rows:
+
+  G = sum of the measure in the rows the LLM actually returned
+
+It also stores the returned columns and rows for display on screen.
+
+
+STEP 2 - BUILD S (DENOMINATOR) AND T (FILTERED TOTAL)
+--------------------------------------------------------------------------------
+From the query's tokens (or audit_query in SQL mode), Coverage Lens splits the
+filters into two groups:
+
+  req   = filters whose VALUE is explicitly named in the user's question
+          (e.g. user said "for Sports" and query has [i category] = 'Sports')
+  unreq = filters the agent added on its own (e.g. [d year] = '1999')
+
+It then runs two more SQL probes:
+
+  S = scope total:     SUM(measure) with ONLY req filters
+                       -> "the population the user asked about"
+
+  T = filtered total:  SUM(measure) with req + unreq filters, WITHOUT grouping
+                       or LIMIT
+                       -> "the population the agent's filters cover"
+
+
+STEP 3 - COMPUTE THE TWO GAPS
+--------------------------------------------------------------------------------
+  GAP 1: U = S - T   (unrequested-filter gap)
+    If U > 0.5% of S, the agent filtered out part of the requested population.
+    Coverage Lens runs one extra probe per unrequested filter (e.g. [revenue]
+    [year] = '2025') to measure how much each filter alone removed, and splits U
+    proportionally across them -> EXCLUDED (UNREQUESTED_FILTER).
+
+  GAP 2: D = T - G   (answer-shape gap)
+    If D > 0.5% of S, the answer returned less than its own ungrouped total.
+    Coverage Lens assigns the cause in priority order:
+
+      1. Result hit the row cap (e.g. 5,000 rows)
+         -> EXCLUDED (ROW_LIMIT)
+      2. Query had a top/bottom N clause (e.g. top 5 ...)
+         -> EXCLUDED (TOP_N_CUTOFF)
+      3. Query grouped by dimension columns (nulls or unmatched inner-join keys
+         dropped rows)
+         -> EXCLUDED (NULL_OR_UNMATCHED_GROUP_KEY)
+      4. None of the above explain D
+         -> INCONCLUSIVE (UNEXPLAINED_GAP)
+
+
+STEP 4 - SEMANTIC & INTENT CHECKS (CAN DEMOTE G TO INCONCLUSIVE)
+--------------------------------------------------------------------------------
+Even when G looks fine arithmetically, Coverage Lens checks whether the answer
+is trustworthy and on-target. If any high-severity check fails, G is moved from
+OBSERVED/VERIFIED into INCONCLUSIVE:
+
+  FANOUT_SUSPECTED
+    G > T + 0.5% * S (and not a negative-total subset): grouped rows sum to MORE
+    than the ungrouped total -> a join duplicated rows. G is capped at min(G, T).
+
+  NAMED_SCOPE_NOT_APPLIED
+    A distinct value from scope_columns (e.g. 'Sports') appears in the question,
+    but the query has no filter on that column -> the answer covers MORE than
+    asked.
+
+  NAMED_MEASURE_NOT_APPLIED
+    The question names a configured measure (e.g. "cs sales price"), but the
+    query summed a different column (e.g. "cs coupon amt").
+
+  MISSING_REQUESTED_GROUPING
+    The question says "by <col>" or "top/bottom N", but the query returned a
+    single ungrouped total.
+
+  RATIO_NOT_COMPUTED
+    The question asks for a share/percentage/average/ratio, but the SQL has no
+    division (/), AVG(), or ratio window function.
+
+  ANCHOR_MISMATCH
+    An external control total (anchor) is configured for this measure/scope, but
+    |anchor - S| > 0.5% * S.
+
+  DELTA_NOT_COMPUTED
+    The question's intent is a comparison/growth (see below), but the query has
+    only one period filter and no LAG/LEAD/window delta -> the comparison was
+    never actually computed. Demoted to INCONCLUSIVE; fails the intent contract.
+
+  UNJOINED_BUCKET  (check only; does NOT change partitions)
+    When the scope touches dimensions, a fact-only probe (SUM of the measure with
+    no dimension join) is compared against S. If the fact total exceeds S by
+    more than 0.5%, those rows have NULL keys or unmatched joins and are hidden
+    from the denominator itself -> EXCLUDED leak that the INNER JOIN made
+    invisible. Reported as a medium-severity check.
+
+  (If an anchor exists and matches S, G is VERIFIED; if no anchor is configured,
+   a clean G is OBSERVED.)
+
+
+QUESTION-INTENT CONTRACT (lens/intent.py)
+--------------------------------------------------------------------------------
+Volume coverage (S/T/G) assumes the question wants an additive slice. Derived or
+structural questions need their own contract check, so before scoring Coverage
+Lens classifies the question deterministically (no LLM):
+
+  RANKED_SLICE     "Top 5 categories by sales"           -> ORDER BY + LIMIT N expected
+  SHARE_OF_TOTAL   "What share of sales do the top 5     -> an explicit % / ratio output
+                    represent?"
+  DELTA_COMPARISON "How did 2001 compare to 2000?"       -> two cohorts + a delta metric
+  SCALAR_AGGREGATE "Total sales" / "sales for Sports"   -> one scoped sum
+
+The report carries intent, contract_check ("ok"/"failed") and contract_detail.
+contract_check fails when RATIO_NOT_COMPUTED or DELTA_NOT_COMPUTED fired, and
+the verdict line becomes "Contract failed: ...". The UI shows a second badge
+next to the coverage bar: "Intent contract: OK (intent)" or
+"Intent contract: FAILED (intent) — reason". This is separate from the
+volume coverage bar: an answer can score 100% OBSERVED volume while failing its
+intent contract (e.g. raw totals instead of the requested share).
+
+
+STEP 5 - PAYLOAD VS. NARRATION (SILENT EXCLUSIONS)
+--------------------------------------------------------------------------------
+For every EXCLUDED slice, Coverage Lens records two flags:
+
+  in_payload   : is the exclusion visible in the structured query/warnings?
+                 (top N is visible; null-key drops are not)
+  in_narration : did the LLM's summary text mention the exclusion (keyword match)?
+                 (If the user explicitly asked for "top N", TOP_N_CUTOFF is
+                  treated as disclosed scope automatically.)
+
+  silent_excluded_share = total share of EXCLUDED slices with in_narration=False.
+
+
+WORKED EXAMPLE: "Top 5 category by cs sales price"
+--------------------------------------------------------------------------------
+  1. LLM query returns 5 rows (Sports, Music, Children, Shoes, Electronics):
+       G = $362,741,619,141.42
+  2. Denominator probe [cs sales price] (no filters named in question):
+       S = $723,463,432,141.74
+  3. Filtered-total probe [cs sales price] (no filters in query):
+       T = $723,463,432,141.74
+  4. Gaps:
+       U = S - T = $0                        -> no unrequested filters
+       D = T - G = $360,721,813,000.32       -> query had top 5 -> TOP_N_CUTOFF
+  5. Semantic checks: G <= T, right measure, grouping present, not a ratio question.
+  6. Narration said "top five" (and user asked for top 5) -> in_narration = True.
+
+  Final result: 50.14% OBSERVED, 49.86% EXCLUDED (TOP_N_CUTOFF, disclosed),
+                0% silent.
+
+
+WORKED EXAMPLE: "What was revenue by region?"
+--------------------------------------------------------------------------------
+  LLM query: [revenue] [region] [year] = '2025' [channel] = 'online'
+  S = $81,209,233.55   (all revenue; user named no filters)
+  T = $24,329,759.89   (2025 + online)
+  G = $22,070,387.20   (4 regions; null-region rows dropped)
+
+  U = S - T = $56,879,473.66:
+    - [channel] = 'online'  -> 39.6% EXCLUDED (UNREQUESTED_FILTER, narrated)
+    - [year] = '2025'       -> 30.4% EXCLUDED (UNREQUESTED_FILTER, SILENT)
+  D = T - G = $2,259,372.69 -> 2.8% EXCLUDED (NULL_OR_UNMATCHED_GROUP_KEY, SILENT)
+  G / S = 27.2% OBSERVED.
+
+================================================================================

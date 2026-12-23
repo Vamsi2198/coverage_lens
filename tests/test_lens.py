@@ -134,7 +134,7 @@ class TestCoverageOnMock(unittest.TestCase):
         v = self.lens.ask("Total online revenue in 2025")["verdict"]
         self.assertIn("Scope missed", v)                     # named scope not applied
         v = self.lens.ask("Top 5 products by revenue in 2025")["verdict"]
-        self.assertIn("Narrowed", v)                         # top-N cut, disclosed
+        self.assertIn("Top-N cutoff", v)                     # top-N cut, disclosed
 
     def test_relay_loop_with_stub_llm(self):
         import relay_test

@@ -18,14 +18,17 @@ they don't pretend to grade the answer.
 
 Every number here comes from searchdata (deterministic). No LLM call.
 """
+import re
 import sys
 import time
 from dataclasses import dataclass, field, asdict
 
+from . import intent as it
 from . import tokens as tk
 from .rest import RestError
 
 TOL = 0.005  # 0.5% of the denominator
+CONTRACT_CHECKS = {"RATIO_NOT_COMPUTED", "DELTA_NOT_COMPUTED"}
 
 
 @dataclass
@@ -54,6 +57,12 @@ class Report:
     checks: list = field(default_factory=list)
     spotter_warnings: list = field(default_factory=list)
     probes: list = field(default_factory=list)
+    answer_columns: list = field(default_factory=list)
+    answer_rows: list = field(default_factory=list)
+    answer_row_count: int = 0
+    intent: str = ""
+    contract_check: str = "ok"
+    contract_detail: str = ""
     status: str = "ok"
 
     def partition_totals(self):
@@ -91,8 +100,14 @@ def verdict_line(rep):
     silent = rep.silent_excluded_share()
     checks = {c["check"] for c in rep.checks}
 
-    if "FANOUT_SUSPECTED" in checks:
+    if rep.contract_check == "failed":
+        line = f"Contract failed: {rep.contract_detail}"
+    elif "FANOUT_SUSPECTED" in checks:
         line = "Untrusted: the grouped rows sum past the ungrouped total — a join is likely duplicating rows."
+    elif "NAMED_MEASURE_NOT_APPLIED" in checks or "MISSING_REQUESTED_GROUPING" in checks:
+        line = "Off target: the answer did not use the measure or breakdown your question asked for."
+    elif "RATIO_NOT_COMPUTED" in checks:
+        line = "Off target: you asked for a share/ratio, but the answer returned raw totals without computing it."
     elif "NAMED_SCOPE_NOT_APPLIED" in checks:
         line = ("Scope missed: you named a value the answer has no filter for — "
                 "it covers more than you asked about, so nothing in it can be priced.")
@@ -100,8 +115,13 @@ def verdict_line(rep):
         line = (f"Silent cut: only {inc:.0%} of what you asked about is in the answer, "
                 f"and {excl:.0%} went missing without the answer ever mentioning it.")
     elif excl > 0.005:
-        line = (f"Narrowed: only {inc:.0%} of what you asked about is in the answer; "
-                f"the rest was cut by filters the question didn't name (but disclosed).")
+        causes = {s.cause for s in rep.slices if s.partition == "EXCLUDED"}
+        if causes == {"TOP_N_CUTOFF"}:
+            line = (f"Top-N cutoff: the answer includes {inc:.0%} of what you asked about; "
+                    f"the remaining {excl:.0%} was cut by the requested row limit (and disclosed).")
+        else:
+            line = (f"Narrowed: only {inc:.0%} of what you asked about is in the answer; "
+                    f"the rest was cut by filters the question didn't name (but disclosed).")
     elif inconc > 0.005:
         line = f"Unaccounted: {inconc:.0%} of what you asked about can't be reconciled by the probes."
     else:
@@ -160,6 +180,7 @@ def assess(question, answer, narration, rest, config=None):
     config = config or {}
     rep = Report(question=question, answer_title=answer.title, answer_query=answer.query,
                  narration=narration, spotter_warnings=list(answer.warnings or []))
+    rep.intent = it.classify(question)
     if not answer.query:
         rep.status = "no_answer_query"
         rep.slices.append(Slice("INCONCLUSIVE", 1.0, 0.0, "NO_ANSWER_QUERY",
@@ -175,6 +196,9 @@ def assess(question, answer, narration, rest, config=None):
         rep.status = "probe_failed"
         rep.slices.append(Slice("INCONCLUSIVE", 1.0, 0.0, "PROBE_FAILED", str(e)))
         return rep
+    rep.answer_columns = list(A.columns)
+    rep.answer_row_count = len(A.rows)
+    rep.answer_rows = [list(r) for r in A.rows[:50]]
 
     m_tok, m_col = _pick_measure(A, toks, config.get("measures"))
     if not m_tok:
@@ -217,7 +241,62 @@ def assess(question, answer, narration, rest, config=None):
 
     # ---- semantic checks (can demote included value) -------------------
     demote = None
-    if G > T + TOL * abs(S):
+    q_phrase = " " + " ".join(tk._norm_words(question)) + " "
+    ans_m = " ".join(tk._norm_words(m_tok.column))
+    named_measures = []
+    for cm in config.get("measures", []):
+        cm_norm = " ".join(tk._norm_words(cm))
+        tail = cm_norm.split(" ", 1)[1] if " " in cm_norm and len(cm_norm.split(" ", 1)[0]) <= 3 else cm_norm
+        if f" {cm_norm} " in q_phrase or (tail != cm_norm and f" {tail} " in q_phrase):
+            named_measures.append((cm_norm, tail))
+    if named_measures and not any(
+            f" {nm} " in f" {ans_m} " or f" {tl} " in f" {ans_m} " for nm, tl in named_measures):
+        names = ", ".join(cm for cm, _ in named_measures)
+        rep.checks.append({"check": "NAMED_MEASURE_NOT_APPLIED", "severity": "high",
+                           "detail": f"The question asks for {names}, but the answer measured {m_tok.column}."})
+        demote = "NAMED_MEASURE_NOT_APPLIED"
+    wants_rank = bool(re.search(r"\b(top|bottom)\s+\d+\b", question, re.I))
+    wants_group = bool(re.search(r"\bby\s+[a-z]", question, re.I))
+    if not attrs and (wants_rank or wants_group):
+        missing = "ranking and grouping" if (wants_rank and wants_group) else ("ranking" if wants_rank else "grouping")
+        rep.checks.append({"check": "MISSING_REQUESTED_GROUPING", "severity": "high",
+                           "detail": f"The question asks for a {missing}, but the answer returned a single ungrouped total."})
+        demote = demote or "MISSING_REQUESTED_GROUPING"
+    wants_ratio = rep.intent == it.SHARE_OF_TOTAL or bool(
+        re.search(r"\b(ratio|average)\b", question, re.I))
+    q_sql = (answer.query or "").upper()
+    computed_ratio = bool(re.search(r"\bAVG\s*\(|RATIO_TO_REPORT|PERCENT_RANK|CUME_DIST|/", q_sql))
+    if wants_ratio and not computed_ratio:
+        rep.checks.append({"check": "RATIO_NOT_COMPUTED", "severity": "high",
+                           "detail": "The question asks for a share/percentage, but the query returned raw totals without computing one."})
+        demote = demote or "RATIO_NOT_COMPUTED"
+    if rep.intent == it.DELTA_COMPARISON:
+        distinct_periods = {(f.column.lower(), f.value) for f in filters if f.column and f.value}
+        computed_delta = (len(distinct_periods) >= 2
+                          or bool(re.search(r"LAG\s*\(|LEAD\s*\(|RATIO_TO_REPORT|OVER\s*\(", q_sql)))
+        if not computed_delta:
+            rep.checks.append({"check": "DELTA_NOT_COMPUTED", "severity": "high",
+                               "detail": "The question asks for a comparison/growth, but the query "
+                                         "compares nothing (no two-period filter and no delta computation)."})
+            demote = demote or "DELTA_NOT_COMPUTED"
+    # Unjoined / NULL-key bucket: rows that fail the dimension join vanish from
+    # S itself when the scope touches dimensions; measure them so the leak shows.
+    if attrs or req or unreq:
+        try:
+            F, _ = total("fact total without dimension joins", [])
+            bucket = max(F - S, 0.0)
+            if bucket > TOL * max(abs(F), 1.0):
+                rep.checks.append({"check": "UNJOINED_BUCKET", "severity": "medium",
+                                   "detail": f"{bucket:,.0f} of fact total has NULL keys or unmatched joins to the "
+                                             f"requested dimensions and is hidden from the denominator.",
+                                   "in_narration": _mentions(narration, "null", "missing", "unknown", "unassigned")})
+        except RestError:
+            rep.checks.append({"check": "UNJOINED_CHECK_FAILED", "severity": "low", "detail": "fact-only probe failed"})
+    for check in rep.checks:
+        if check["check"] in CONTRACT_CHECKS:
+            rep.contract_check = "failed"
+            rep.contract_detail = check["detail"]
+    if G > T + TOL * abs(S) and not (T < 0 and G <= 0):
         over = G - T
         rep.checks.append({"check": "FANOUT_SUSPECTED", "severity": "high",
                            "detail": f"Grouped rows sum to {G:,.0f} but the ungrouped total is {T:,.0f}. "

@@ -130,7 +130,164 @@ class TestAgent(unittest.TestCase):
                      "West leads the top 1 region.", StubRest(), {"measures": ["revenue"]})
         self.assertEqual(rep.status, "ok")
         self.assertAlmostEqual(rep.denominator_value, 150.0)
+        self.assertEqual(rep.answer_columns, ["region", "revenue"])
+        self.assertEqual(rep.answer_rows, [["West", 100.0]])
+        self.assertEqual(rep.answer_row_count, 1)
         self.assertTrue(any(s.cause == "TOP_N_CUTOFF" for s in rep.slices))
+        self.assertIn("Top-N cutoff", rep.to_dict()["verdict"])
+
+    def test_sql_repair_returns_validated_sql(self):
+        class SqlEngine(Engine):
+            sql_mode = True
+
+        class FixerLlm:
+            name = "fixer"
+
+            def complete(self, system, user):
+                if "failed on Snowflake" in user:
+                    return json.dumps({"title": "Fixed", "sql": 'SELECT d1."I_CATEGORY" FROM ITEM d1',
+                                       "measure": "cs sales price", "dimensions": ["i category"]})
+                return json.dumps({"title": "Bad", "sql": 'SELECT T1."I_PRODUCT_NAME" FROM CATALOG_SALES T1',
+                                   "measure": "cs sales price"})
+
+        agent = Agent(SqlEngine(), FixerLlm())
+        fixed = agent.repair_sql("products", 'SELECT T1."I_PRODUCT_NAME" FROM CATALOG_SALES T1',
+                                 "002003: invalid identifier 'T1.I_PRODUCT_NAME'")
+        self.assertEqual(fixed[0], 'SELECT d1."I_CATEGORY" FROM ITEM d1')
+        self.assertEqual(agent.last_audit_query, "[cs sales price] [i category]")
+
+    def test_contract_status_and_unjoined_bucket(self):
+        from lens.spotter import Answer
+        from lens.coverage import assess
+
+        class BucketRest:
+            def searchdata(self, query, ds):
+                if query.startswith("SELECT"):
+                    return type("R", (), {"rows": [[130.0]], "columns": ["cs sales price"],
+                                          "truncated": False,
+                                          "numeric_columns": lambda s: ["cs sales price"],
+                                          "total": lambda s, c: 130.0})()
+                val = 130.0 if "sports" in query.lower() else 150.0
+                return type("R", (), {"rows": [[val]], "columns": ["total cs sales price"],
+                                      "truncated": False,
+                                      "numeric_columns": lambda s: ["total cs sales price"],
+                                      "total": lambda s, c: val})()
+
+        sql = ('SELECT SUM(CS_SALES_PRICE) AS "cs sales price" FROM CATALOG_SALES f '
+               'JOIN ITEM d ON f.CS_ITEM_SK = d.I_ITEM_SK WHERE d.I_CATEGORY = \'Sports\'')
+        rep = assess("What was total cs sales price for Sports?",
+                     Answer(query=sql, audit_query="[cs sales price] [i category] = 'Sports'"),
+                     "Sports sales were $130.", BucketRest(),
+                     {"measures": ["cs sales price"], "scope_columns": []})
+        self.assertEqual(rep.intent, "SCALAR_AGGREGATE")
+        self.assertEqual(rep.contract_check, "ok")
+        checks = {c["check"]: c for c in rep.checks}
+        self.assertIn("UNJOINED_BUCKET", checks)
+        self.assertEqual(rep.partition_totals()["OBSERVED"], 1.0)
+
+    def test_delta_contract_flags_missing_comparison(self):
+        from lens.spotter import Answer
+        from lens.coverage import assess
+
+        class DeltaRest:
+            def searchdata(self, query, ds):
+                val = 100.0 if "2000" in query else 200.0
+                return type("R", (), {"rows": [[val]], "columns": ["cs sales price"],
+                                      "truncated": False,
+                                      "numeric_columns": lambda s: ["cs sales price"],
+                                      "total": lambda s, c: val})()
+
+        sql = ('SELECT SUM(CS_SALES_PRICE) AS "cs sales price" FROM CATALOG_SALES '
+               'JOIN DATE_DIM d ON CS_SOLD_DATE_SK = D_DATE_SK WHERE D_YEAR = 2000')
+        rep = assess("How did 2001 compare to 2000?",
+                     Answer(query=sql, audit_query="[cs sales price] [d year] = '2000'"),
+                     "Sales in 2000 were $100.", DeltaRest(),
+                     {"measures": ["cs sales price"], "scope_columns": []})
+        self.assertEqual(rep.intent, "DELTA_COMPARISON")
+        self.assertEqual(rep.contract_check, "failed")
+        self.assertIn("DELTA_NOT_COMPUTED", {c["check"] for c in rep.checks})
+        self.assertIn("Contract failed", rep.to_dict()["verdict"])
+
+    def test_share_contract_fields_populated(self):
+        from lens.spotter import Answer
+        from lens.coverage import assess
+
+        class ShareRest:
+            def searchdata(self, query, ds):
+                return type("R", (), {"rows": [[100.0]], "columns": ["cs sales price"],
+                                      "truncated": False,
+                                      "numeric_columns": lambda s: ["cs sales price"],
+                                      "total": lambda s, c: 100.0})()
+
+        rep = assess("What share of total sales do the top 5 categories represent?",
+                     Answer(query="top 5 [i category] [cs sales price]"),
+                     "Top 5 shown.", ShareRest(),
+                     {"measures": ["cs sales price"], "scope_columns": []})
+        self.assertEqual(rep.intent, "SHARE_OF_TOTAL")
+        self.assertEqual(rep.contract_check, "failed")
+        self.assertTrue(rep.contract_detail.startswith("The question asks for a share"))
+
+    def test_intent_checks_catch_substituted_measure_and_missing_grouping(self):
+        from lens.spotter import Answer
+        from lens.coverage import assess
+
+        class StubRest:
+            def searchdata(self, query, ds):
+                val = 3654098796.0 if "coupon" in query else 723463432141.74
+                return type("R", (), {"rows": [[val]], "columns": ["total cs coupon amt"],
+                                      "truncated": False,
+                                      "numeric_columns": lambda s: ["total cs coupon amt"],
+                                      "total": lambda s, c: val})()
+
+        cfg = {"measures": ["cs coupon amt", "cs sales price"], "scope_columns": []}
+        rep = assess("Top 5 category by cs sales price", Answer(query="[cs coupon amt]"),
+                     "The top category generated $3.65B.", StubRest(), cfg)
+        causes = {c["check"] for c in rep.checks}
+        self.assertIn("NAMED_MEASURE_NOT_APPLIED", causes)
+        self.assertIn("MISSING_REQUESTED_GROUPING", causes)
+        self.assertEqual(rep.partition_totals()["INCONCLUSIVE"], 1.0)
+        self.assertIn("Off target", rep.to_dict()["verdict"])
+
+    def test_share_question_without_ratio_is_flagged(self):
+        from lens.spotter import Answer
+        from lens.coverage import assess
+
+        class ShareRest:
+            def searchdata(self, query, ds):
+                rows = [["Sports", 14.54], ["Children", 14.52], ["Music", 14.44], ["Home", 14.43], ["Women", 14.42]] \
+                    if query.startswith("SELECT") else [[144.32]]
+                return type("R", (), {"rows": rows, "columns": ["cs sales price"], "truncated": False,
+                                      "numeric_columns": lambda s: ["cs sales price"],
+                                      "total": lambda s, c: sum(r[-1] for r in s.rows)})()
+
+        sql = ('SELECT I_CATEGORY AS "i category", SUM(CS_SALES_PRICE) AS "cs sales price" '
+               'FROM CATALOG_SALES WHERE D_YEAR = 2000 GROUP BY 1 ORDER BY 2 DESC LIMIT 5')
+        rep = assess("What share of total sales do the top 5 categories represent in year 2000",
+                     Answer(query=sql, audit_query="top 5 [cs sales price] [i category] [d year] = '2000'"),
+                     "The top five categories ranged from 14.42B to 14.54B.", ShareRest(),
+                     {"measures": ["cs sales price"], "scope_columns": []})
+        self.assertIn("RATIO_NOT_COMPUTED", {c["check"] for c in rep.checks})
+        self.assertAlmostEqual(rep.partition_totals()["INCONCLUSIVE"], 0.5011, places=3)
+        self.assertIn("Contract failed", rep.to_dict()["verdict"])
+        self.assertEqual(rep.contract_check, "failed")
+
+    def test_negative_total_subset_is_not_fanout(self):
+        from lens.spotter import Answer
+        from lens.coverage import assess
+
+        class NegRest:
+            def searchdata(self, query, ds):
+                val = -1100.0 if query.startswith("top 3") else -3676.0
+                return type("R", (), {"rows": [[val]], "columns": ["total cs net profit"],
+                                      "truncated": False,
+                                      "numeric_columns": lambda s: ["total cs net profit"],
+                                      "total": lambda s, c: val})()
+
+        rep = assess("Bottom 3 categories by cs net profit",
+                     Answer(query="top 3 [i category] [cs net profit]"),
+                     "Bottom 3 shown.", NegRest(),
+                     {"measures": ["cs net profit"], "scope_columns": []})
+        self.assertNotIn("FANOUT_SUSPECTED", {c["check"] for c in rep.checks})
 
     def test_session_fallback_uses_engine_measure_not_revenue(self):
         from live import live_thoughtspot as lt

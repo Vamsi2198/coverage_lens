@@ -168,10 +168,23 @@ function render(d){
     <p class="label" style="margin-top:16px">LLM-written query${isSql ? " (Snowflake SQL)" : " (search tokens)"}</p>
     <pre style="margin:6px 0 4px">${esc(d.answer_query)}</pre>
     ${isSql ? "" : `<div class="tokens">${toks.map(t=>`<span class="tok ${unreq.has(t.trim())?"unreq":""}" title="${unreq.has(t.trim())?"Not named in your question":""}">${esc(t)}</span>`).join("")}</div>`}
+    ${(d.answer_columns||[]).length ? `
+      <p class="label" style="margin-top:14px">Query return values (${d.answer_row_count} row${d.answer_row_count===1?"":"s"}${d.answer_row_count>d.answer_rows.length?`, showing first ${d.answer_rows.length}`:""})</p>
+      <div class="scroll"><table style="margin-top:4px">
+        <tr>${d.answer_columns.map(c=>`<th>${esc(c)}</th>`).join("")}</tr>
+        ${d.answer_rows.map(r=>`<tr>${r.map(v=>{
+          const num = typeof v === "number";
+          const txt = v == null ? "—" : num ? v.toLocaleString(undefined,{maximumFractionDigits:2}) : String(v);
+          return `<td${num?' class="num"':""}>${esc(txt)}</td>`;
+        }).join("")}</tr>`).join("")}
+      </table></div>` : ""}
   </div>
   <div class="card">
     <p class="label">Coverage of the population you asked about</p>
-    <div class="headline">${pct(inc)} reflected${untrusted>0.0005?` <span style="color:var(--muted);font-weight:500">(${pct(untrusted)} untrusted)</span>`:""} · ${pct(P.EXCLUDED)} excluded${silent>0.005?` · <span style="color:var(--silent)">${pct(silent)} silently</span>`:""}</div>
+    <div class="headline">${pct(P.VERIFIED + P.OBSERVED)} reflected${untrusted>0.0005?` <span style="color:var(--muted);font-weight:500">(+${pct(untrusted)} untrusted)</span>`:""} · ${pct(P.EXCLUDED)} excluded${P.INCONCLUSIVE>0.005?` · ${pct(P.INCONCLUSIVE)} inconclusive`:""}${silent>0.005?` · <span style="color:var(--silent)">${pct(silent)} silently</span>`:""}</div>
+    ${d.contract_check === "failed"
+      ? `<div class="verdict" style="border-left-color:var(--silent)">Intent contract: FAILED (${esc(d.intent)}) — ${esc(d.contract_detail)}</div>`
+      : `<div class="verdict" style="border-left-color:var(--verified)">Intent contract: OK (${esc(d.intent)})</div>`}
     ${d.verdict?`<div class="verdict">${esc(d.verdict)}</div>`:""}
     <div class="denom">${d.denominator_value != null ? `Denominator: <code>${esc(d.denominator_query)}</code> = ${big(d.denominator_value)} · ` : ""}filters named in your question: ${reqText}</div>
     ${bar(P)}
