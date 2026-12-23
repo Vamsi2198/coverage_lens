@@ -101,9 +101,14 @@ class SnowflakeEngine:
                                               "measures": self.measures if t == self.table else []}
                                   for t in order}}
 
+        def _junk_scope(c):
+            cl = c.lower()
+            return ("current" in cl or cl.startswith("is_") or cl.endswith("_flag")
+                    or cl.endswith("_indicator"))
+
         scope_set = {c.replace("_", " ").lower() for j in self.joins
                      for c, ty in self.sf_columns.get(j["table"], {}).items()
-                     if _sql_type(ty) == "text" and not looks_like_key(c)}
+                     if _sql_type(ty) == "text" and not looks_like_key(c) and not _junk_scope(c)}
         pref = ("category", "name", "type", "class", "brand")
         scope = sorted(scope_set, key=lambda s: (next((i for i, k in enumerate(pref) if k in s), 99), s))[:10]
         md = [m.replace("_", " ").lower() for m in self.measures]

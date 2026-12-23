@@ -21,6 +21,7 @@ Every number here comes from searchdata (deterministic). No LLM call.
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, asdict
 
 from . import intent as it
@@ -353,14 +354,23 @@ def assess(question, answer, narration, rest, config=None):
     q_words = " " + " ".join(tk._norm_words(question)) + " "
     filtered_cols = {f.column.lower() for f in filters if f.column}
     all_scope_vals = set()
-    for scol in config.get("scope_columns", []):
-        if scol.lower() in filtered_cols:
-            continue
+    scope_cols = [c for c in config.get("scope_columns", []) if c.lower() not in filtered_cols]
+
+    def _probe(scol):
         try:
-            res = pr.run(f"scope check: values of {scol}", f"[{scol}]")
-            vals = {str(r[0]) for r in res.rows if r and r[0] not in (None, "")}
-        except RestError:
+            return scol, pr.run(f"scope check: values of {scol}", f"[{scol}]"), None
+        except RestError as e:
+            return scol, None, e
+
+    if scope_cols:
+        workers = min(5, len(scope_cols))
+        results = list(ThreadPoolExecutor(max_workers=workers).map(_probe, scope_cols))
+    else:
+        results = []
+    for scol, res, err in results:
+        if err:
             continue
+        vals = {str(r[0]) for r in res.rows if r and r[0] not in (None, "")}
         all_scope_vals |= {" ".join(tk._norm_words(v)) for v in vals}
         named = [v for v in vals if (" " + " ".join(tk._norm_words(v)) + " ") in q_words]
         if named:

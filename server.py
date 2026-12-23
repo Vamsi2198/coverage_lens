@@ -54,7 +54,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass  # client went away mid-response (proxy timeout, tab closed)
 
     def do_GET(self):
         if self.path in ("/", "/index.html"):
@@ -84,8 +87,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, {"error": "question is empty"})
             try:
                 return self._send(200, STATE["lens"].ask(q, body.get("data_source_id") or None))
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                return  # client already gone; nothing useful to send
             except Exception as e:
-                return self._send(502, {"error": str(e)})
+                try:
+                    return self._send(502, {"error": str(e)})
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    return
         if self.path == "/api/batch":
             qs = [q.strip() for q in body.get("questions", []) if q.strip()]
             if not qs:
