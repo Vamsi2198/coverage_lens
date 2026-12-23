@@ -138,10 +138,13 @@ class SnowflakeREST:
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import padding
         try:
-            with open(self.private_key, "rb") as f:
-                key = serialization.load_pem_private_key(f.read(), password=None)
+            if "BEGIN" in self.private_key:  # inline PEM (e.g. pasted into an env var)
+                key = serialization.load_pem_private_key(self.private_key.encode(), password=None)
+            else:
+                with open(self.private_key, "rb") as f:
+                    key = serialization.load_pem_private_key(f.read(), password=None)
         except (OSError, TypeError, ValueError) as e:
-            raise SnowError(f"Cannot load Snowflake private key {self.private_key}: {e}") from None
+            raise SnowError(f"Cannot load Snowflake private key {self.private_key[:40]}...: {e}") from None
         der = key.public_key().public_bytes(serialization.Encoding.DER,
                                             serialization.PublicFormat.SubjectPublicKeyInfo)
         fp = "SHA256:" + base64.b64encode(hashlib.sha256(der).digest()).decode()

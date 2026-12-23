@@ -200,6 +200,18 @@ class TestSnowflakeRESTAuth(unittest.TestCase):
         headers = m.call_args[0][0].headers
         self.assertEqual(headers["X-snowflake-authorization-token-type"], "KEYPAIR_JWT")
 
+    def test_jwt_accepts_inline_pem_key(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        pem = key.private_bytes(serialization.Encoding.PEM,
+                                serialization.PrivateFormat.PKCS8,
+                                serialization.NoEncryption()).decode()
+        sf = SnowflakeREST(password="", private_key=pem)
+        payload = sf._jwt().split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        self.assertIn("SHA256:", claims["iss"])
+
     def test_sqlapi_treats_090001_as_success(self):
         payload = {"code": "090001", "message": "Statement executed successfully.",
                    "resultSetMetaData": {"rowType": [{"name": "A", "type": "fixed", "scale": 0},
