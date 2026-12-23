@@ -3,7 +3,7 @@ services:
     name: coverage-lens
     runtime: python
     plan: free
-    buildCommand: "echo no dependencies"
+    buildCommand: "pip install -r requirements.txt"
     # Live-agent mode: real LLM + local SQL engine, no ThoughtSpot account needed.
     startCommand: "python3 server.py --live-agent"
     envVars:

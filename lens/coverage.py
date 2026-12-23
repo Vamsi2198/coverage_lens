@@ -63,6 +63,9 @@ class Report:
     intent: str = ""
     contract_check: str = "ok"
     contract_detail: str = ""
+    t_value: float = None
+    g_value: float = None
+    walkthrough: list = field(default_factory=list)
     status: str = "ok"
 
     def partition_totals(self):
@@ -250,13 +253,15 @@ def assess(question, answer, narration, rest, config=None):
 
     try:
         S, s_query = total("denominator: filters named in the question", req)
-        T, _ = total("answer filters, no grouping", req + unreq)
+        T, t_query = total("answer filters, no grouping", req + unreq)
     except RestError as e:
         rep.status = "probe_failed"
         rep.slices.append(Slice("INCONCLUSIVE", 1.0, 0.0, "PROBE_FAILED", str(e)))
         return rep
     rep.denominator_query, rep.denominator_value = s_query, S
+    rep.t_value = T
     G = A.total(m_col)
+    rep.g_value = G
 
     if abs(S) < 1e-9:
         rep.slices.append(Slice("INCONCLUSIVE", 1.0, 0.0, "ZERO_DENOMINATOR",
@@ -395,6 +400,7 @@ def assess(question, answer, narration, rest, config=None):
                                 "Measured by the query engine; no control total to reconcile against."))
 
     # ---- excluded by filters the question didn't name -------------------
+    u_parts_info = []
     U = S - T
     if abs(U) > TOL * abs(S) and unreq:
         parts = []
@@ -406,12 +412,14 @@ def assess(question, answer, narration, rest, config=None):
             v = U * p / tot
             if abs(v) <= TOL * abs(S):
                 continue
+            u_parts_info.append((f.text, share(v), v))
             rep.slices.append(Slice(
                 "EXCLUDED", share(v), v, "UNREQUESTED_FILTER",
                 f"Spotter applied {f.text}; the question didn't name it.",
                 in_payload=True, in_narration=_mentions(narration, f.value)))
 
     # ---- gap between filtered total and what the answer shows -----------
+    d_info = None
     D = T - G
     if D > TOL * abs(S):
         if A.truncated:
@@ -432,6 +440,7 @@ def assess(question, answer, narration, rest, config=None):
         part = "EXCLUDED" if cause != "UNEXPLAINED_GAP" else "INCONCLUSIVE"
         if cause == "TOP_N_CUTOFF" and "top" in question.lower():
             narr = True  # the user asked for a cutoff; that's scope, not a silent drop
+        d_info = (cause, D, det)
         rep.slices.append(Slice(part, share(D), D, cause, det, in_payload=payload, in_narration=narr))
 
     # ---- residual -------------------------------------------------------
@@ -439,6 +448,50 @@ def assess(question, answer, narration, rest, config=None):
     if abs(resid) > TOL:
         rep.slices.append(Slice("INCONCLUSIVE", resid, resid * S, "UNEXPLAINED_RESIDUAL",
                                 "Shares don't close; probes disagree with each other."))
+
+    # ---- walkthrough: how this answer was measured -----------------------
+    def _f(x):
+        return f"{x:,.2f}"
+
+    wt = [{
+        "title": "Reproduce the answer (G)",
+        "body": f"Re-ran the agent's query on the engine and summed the returned "
+                f"'{m_col}' rows: G = {_f(G)}. The answer's own numbers, re-measured.",
+        "query": answer.query,
+    }, {
+        "title": "Build your scope — the denominator S",
+        "body": f"Kept only the filters you named ({', '.join(t.text for t in req) or 'none — the whole population'}) "
+                f"and summed the same measure: S = {_f(S)}. This is everything your question refers to.",
+        "query": s_query,
+    }, {
+        "title": "Strip grouping & limits — filtered total T",
+        "body": f"Applied all of the answer's filters but removed GROUP BY / ORDER BY / LIMIT: T = {_f(T)}. "
+                f"If T is smaller than S, the agent narrowed the population on its own.",
+        "query": t_query,
+    }]
+    if u_parts_info:
+        desc = "; ".join(f"'{txt}' removed {sh * 100:.1f}%" for txt, sh, _ in u_parts_info)
+        wt.append({"title": f"Gap 1 — filters you didn't name (S - T = {_f(S - T)})",
+                   "body": f"The answer applied filters the question never named. Isolating each one: {desc}. "
+                           f"This value is booked as EXCLUDED (UNREQUESTED_FILTER)."})
+    if d_info:
+        cause, dv, det = d_info
+        wt.append({"title": f"Gap 2 — the answer's shape (T - G = {_f(dv)})",
+                   "body": f"The returned rows sum to less than the filtered total. Classified as {cause}: {det}"})
+    fired = [c for c in rep.checks if c["check"] not in ("UNIT_CHECK_FAILED", "UNJOINED_CHECK_FAILED")]
+    if fired:
+        wt.append({"title": "Semantic & intent checks",
+                   "body": " ".join(f"{c['check']}: {c['detail']}" for c in fired)})
+    wt.append({"title": "Disclosure check",
+               "body": f"Compared the agent's written text against every exclusion: "
+                       f"{rep.silent_excluded_share() * 100:.1f}% of the excluded value is never mentioned — silent."})
+    p = rep.partition_totals()
+    wt.append({"title": "Verdict",
+               "body": f"REFLECTED {(p['VERIFIED'] + p['OBSERVED']) * 100:.1f}% · EXCLUDED {p['EXCLUDED'] * 100:.1f}% · "
+                       f"INCONCLUSIVE {p['INCONCLUSIVE'] * 100:.1f}%. {verdict_line(rep)}"})
+    for i, step in enumerate(wt, 1):
+        step["icon"] = str(i)
+    rep.walkthrough = wt
     return rep
 
 

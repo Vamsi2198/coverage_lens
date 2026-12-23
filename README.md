@@ -2,7 +2,9 @@
 
 Every Spotter answer gets a denominator: what share of the population the question asked about is reflected in the answer, what was left out and why, and whether Spotter's own text said so.
 
-Standard-library Python only. No installs.
+Standard-library Python only — one exception: Snowflake key-pair auth
+(`pip install cryptography`, listed in requirements.txt). Password auth,
+the CSV engine, the mock, and the whole audit layer use the stdlib alone.
 
 ## What's in the box
 

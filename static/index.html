@@ -106,6 +106,15 @@ pre{font:12.5px/1.6 var(--mono);background:var(--chip);padding:14px 16px;border-
 footer{padding:18px 28px 30px;text-align:center;color:var(--muted);font-size:12px}
 @media (max-width:640px){ .ask{flex-direction:column} .headline{font-size:24px} .slices td:nth-child(4),.slices th:nth-child(4){display:none} }
 .scroll{overflow-x:auto;max-height:360px;overflow-y:auto;border-radius:8px}
+.wt{list-style:none;margin:16px 0 0;padding:0}
+.wt li{display:flex;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
+.wt li:last-child{border:0}
+.wt .n{width:25px;height:25px;border-radius:50%;background:var(--accent);color:var(--bg);font:800 12px/25px var(--mono);text-align:center;flex:none;margin-top:1px}
+.wt h4{margin:0 0 4px;font-size:14px;font-weight:750}
+.wt p{margin:0;color:var(--muted);font-size:13px;line-height:1.55}
+.wt code{display:block;margin-top:7px;font:11.5px/1.55 var(--mono);background:var(--chip);padding:9px 11px;border-radius:7px;white-space:pre-wrap;word-break:break-all}
+details.wt-details summary{cursor:pointer;font-weight:700;color:var(--ink);font-size:14px}
+details.wt-details summary:hover{color:var(--observed)}
 </style>
 </head>
 <body>
@@ -237,6 +246,12 @@ function render(d){
     </table></div>
   </div>
   ${d.checks.length?`<div class="card"><p class="label">Semantic checks · coverage is not correctness</p>${d.checks.map(c=>`<div class="check"><span class="sev ${c.severity}">${c.severity}</span><div><div class="cause">${esc(c.check)}</div><div>${esc(c.detail)}${c.in_narration===false?' <span class="pill no">not in narration</span>':""}</div></div></div>`).join("")}</div>`:""}
+  ${(d.walkthrough||[]).length ? `
+  <div class="card">
+    <details class="wt-details"><summary>How Coverage Lens measured this answer — step by step</summary>
+      <ul class="wt">${d.walkthrough.map(s=>`<li><span class="n">${esc(s.icon)}</span><div><h4>${esc(s.title)}</h4><p>${esc(s.body)}</p>${s.query?`<code>${esc(s.query)}</code>`:""}</div></li>`).join("")}</ul>
+    </details>
+  </div>` : ""}
   <div class="card">
     <details><summary>Probes run (${d.probes.length}) — every number above comes from these, no LLM involved</summary>
       <div class="scroll"><table>${d.probes.map(p=>`<tr><td>${esc(p.purpose)}</td><td><code style="font-family:var(--mono);font-size:12px">${esc(p.query)}</code></td><td class="num">${p.error?`<span class="err">${esc(p.error)}</span>`:p.rows+" rows"+(p.truncated?" (truncated)":"")}</td></tr>`).join("")}</table></div>

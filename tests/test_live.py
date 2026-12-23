@@ -226,6 +226,11 @@ class TestAgent(unittest.TestCase):
         self.assertEqual(rep.intent, "SHARE_OF_TOTAL")
         self.assertEqual(rep.contract_check, "failed")
         self.assertTrue(rep.contract_detail.startswith("The question asks for a share"))
+        self.assertGreaterEqual(len(rep.walkthrough), 4)
+        self.assertIn("G =", rep.walkthrough[0]["body"])
+        self.assertIn("S =", rep.walkthrough[1]["body"])
+        self.assertEqual(rep.t_value, 100.0)
+        self.assertEqual(rep.g_value, 100.0)
 
     def test_named_scope_unresolved_flags_nonexistent_value(self):
         from lens.spotter import Answer
