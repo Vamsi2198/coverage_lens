@@ -19,6 +19,7 @@ schema. Joins come from (in priority order): the `joins` constructor arg,
 """
 import json
 import os
+import re
 import sys
 
 from lens import tokens as tk
@@ -315,8 +316,26 @@ class SnowflakeEngine:
         for f in filters:
             col = self._col(f.column)
             t = self.col_table.get(col, self.table)
-            where.append(f"LOWER(CAST({self._src(t, col)} AS TEXT)) {ops.get(f.op, '=')} LOWER(?)")
-            params.append(f.value)
+            src = self._src(t, col)
+            op = ops.get(f.op, "=")
+            v = str(f.value).strip()
+            if v.startswith("{") and v.endswith("}"):
+                items = [x.strip().strip("'\"") for x in v[1:-1].split(",") if x.strip()]
+                if _sql_type(self.sf_columns.get(t, {}).get(col, "")) in ("int", "float") \
+                        and all(re.fullmatch(r"-?\d+(\.\d+)?", x) for x in items):
+                    where.append(f"{src} IN ({', '.join(items)})")
+                else:
+                    lit = ", ".join("'" + x.replace("'", "''") + "'" for x in items)
+                    where.append(f"LOWER(CAST({src} AS TEXT)) IN ({lit})")
+                continue
+            if _sql_type(self.sf_columns.get(t, {}).get(col, "")) in ("int", "float") \
+                    and re.fullmatch(r"-?\d+(\.\d+)?", v):
+                # numeric column + numeric value: compare as numbers, not text
+                # ("85" > "100" lexically — the text cast invents fake gaps)
+                where.append(f"{src} {op} {f.value}")
+            else:
+                where.append(f"LOWER(CAST({src} AS TEXT)) {op} LOWER(?)")
+                params.append(f.value)
         for (t, a) in attrs:
             s = self._src(t, a)
             where.append(f"{s} IS NOT NULL")

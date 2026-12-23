@@ -183,7 +183,8 @@ def _mentions(narration, *needles):
 _SCOPE_PREP_RE = re.compile(r"\b(?:in|for|of)\s+([a-z0-9][a-z0-9 ']*?)\s*(?:\?|$)", re.I)
 _SCOPE_GENERIC = {"total", "sales", "revenue", "all", "each", "every", "across", "data", "dataset"}
 _SCOPE_CUT = {"do", "does", "did", "is", "are", "was", "were", "be", "been", "top", "bottom",
-              "best", "worst", "highest", "lowest", "no", "not"}
+              "best", "worst", "highest", "lowest", "no", "not",
+              "compare", "compared", "comparison", "versus", "vs", "difference"}
 
 
 def _scope_phrase(question, config):
@@ -196,6 +197,8 @@ def _scope_phrase(question, config):
     for w in tk._norm_words(m.group(1)):
         if w in _SCOPE_GENERIC or w in _SCOPE_CUT:
             break
+        if re.fullmatch(r"(19|20)\d\d", w):  # years are periods, not scope values
+            continue
         words.append(w)
     drop = {" ".join(tk._norm_words(c)) for c in config.get("scope_columns", [])}
     drop |= {" ".join(tk._norm_words(c)) for c in config.get("measures", [])}
@@ -203,6 +206,36 @@ def _scope_phrase(question, config):
     for d in sorted((d for d in drop if d), key=len, reverse=True):
         phrase = phrase.replace(d, " ")
     return " ".join(phrase.split())
+
+
+def _sql_filters(query):
+    """Extract simple WHERE conditions from raw SQL as token filters, using the
+    query's own aliases ('d1."D_YEAR" AS "d year"') to name them. Covers
+    'col op value' and 'col IN (a, b, ...)'; returns [] for token queries."""
+    sql = query or ""
+    if not sql.lstrip().upper().startswith("SELECT"):
+        return []
+    m = re.search(r"\bWHERE\b(.+?)(?:\bGROUP\s+BY\b|\bORDER\s+BY\b|\bLIMIT\b|$)", sql, re.I | re.S)
+    if not m:
+        return []
+    where = m.group(1)
+    alias = {a.group(1).lower(): a.group(2)
+             for a in re.finditer(r'"([A-Za-z_]\w*)"\s+AS\s+"([^"]+)"', sql, re.I)}
+    out = []
+    for col, op, val in re.findall(r'"([A-Za-z_]\w*)"\s*(=|!=|>=|<=|>|<)\s*\'?(-?[\w.]+)\'?', where):
+        name = alias.get(col.lower())
+        if name and re.fullmatch(r"-?\d+(\.\d+)?", val):
+            out.append(tk.Token("filter", f"[{name}] {op} '{val}'", name, op, val))
+    for inm in re.finditer(r'"([A-Za-z_]\w*)"\s+IN\s*\(([^)]+)\)', where, re.I):
+        name = alias.get(inm.group(1).lower())
+        if not name:
+            continue
+        items = [v.strip().strip("'\"") for v in inm.group(2).split(",")]
+        items = [v for v in items if re.fullmatch(r"-?\d+(\.\d+)?", v)]
+        if items:
+            setval = "{" + ", ".join(items) + "}"
+            out.append(tk.Token("filter", f"[{name}] = '{setval}'", name, "=", setval))
+    return out
 
 
 def assess(question, answer, narration, rest, config=None):
@@ -239,6 +272,13 @@ def assess(question, answer, narration, rest, config=None):
 
     overrides = {o.lower() for o in config.get("treat_as_requested", [])}
     filters = [t for t in toks if t.is_filter]
+    # In SQL mode the plan's structured spec may omit filters that live inside
+    # the SQL (e.g. years in an IN clause) — recover them from the WHERE text.
+    have = {(f.column.lower(), f.value) for f in filters}
+    for t in _sql_filters(answer.query):
+        if (t.column.lower(), t.value) not in have:
+            filters.append(t)
+            have.add((t.column.lower(), t.value))
     req = [t for t in filters if tk.named_in_question(t, question) or t.text.lower() in overrides]
     unreq = [t for t in filters if t not in req]
     rep.requested_filters = [t.text for t in req]
@@ -302,7 +342,15 @@ def assess(question, answer, narration, rest, config=None):
                            "detail": "The question asks for a share/percentage, but the query returned raw totals without computing one."})
         demote = demote or "RATIO_NOT_COMPUTED"
     if rep.intent == it.DELTA_COMPARISON:
-        distinct_periods = {(f.column.lower(), f.value) for f in filters if f.column and f.value}
+        distinct_periods = set()
+        for f in filters:
+            if not (f.column and f.value):
+                continue
+            if f.value.strip().startswith("{"):
+                distinct_periods |= {(f.column.lower(), v.strip())
+                                     for v in f.value.strip("{}").split(",") if v.strip()}
+            else:
+                distinct_periods.add((f.column.lower(), f.value))
         computed_delta = (len(distinct_periods) >= 2
                           or bool(re.search(r"LAG\s*\(|LEAD\s*\(|RATIO_TO_REPORT|OVER\s*\(", q_sql)))
         if not computed_delta:

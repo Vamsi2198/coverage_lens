@@ -185,6 +185,38 @@ class TestAgent(unittest.TestCase):
         self.assertIn("UNJOINED_BUCKET", checks)
         self.assertEqual(rep.partition_totals()["OBSERVED"], 1.0)
 
+    def test_comparison_with_in_clause_passes_contract(self):
+        from lens.spotter import Answer
+        from lens.coverage import assess
+
+        class CmpRest:
+            def searchdata(self, query, ds):
+                if query.startswith("SELECT"):
+                    rows = [[2001, 143.55], [2002, 143.54]]
+                    return type("R", (), {"rows": rows, "columns": ["d year", "cs sales price"],
+                                          "truncated": False,
+                                          "numeric_columns": lambda s: ["cs sales price"],
+                                          "total": lambda s, c: sum(r[-1] for r in s.rows)})()
+                return type("R", (), {"rows": [[287.09]], "columns": ["total cs sales price"],
+                                      "truncated": False,
+                                      "numeric_columns": lambda s: ["total cs sales price"],
+                                      "total": lambda s, c: 287.09})()
+
+        sql = ('SELECT d1."D_YEAR" AS "d year", SUM(f."CS_SALES_PRICE") AS "cs sales price" '
+               'FROM CATALOG_SALES f JOIN DATE_DIM d1 ON f."CS_SOLD_DATE_SK" = d1."D_DATE_SK" '
+               'WHERE d1."D_YEAR" IN (2001, 2002) GROUP BY d1."D_YEAR"')
+        rep = assess("How did sales in 2002 compare to 2001?",
+                     Answer(query=sql, audit_query="[cs sales price]"),  # spec omitted the years
+                     "Sales edged down from $143.55B in 2001 to $143.54B in 2002.",
+                     CmpRest(), {"measures": ["cs sales price"], "scope_columns": ["i category"]})
+        causes = {c["check"] for c in rep.checks}
+        self.assertEqual(rep.intent, "DELTA_COMPARISON")
+        self.assertNotIn("DELTA_NOT_COMPUTED", causes)
+        self.assertNotIn("NAMED_SCOPE_UNRESOLVED", causes)
+        self.assertEqual(rep.contract_check, "ok")
+        self.assertIn("{2001, 2002}", rep.denominator_query)  # IN clause kept as one set
+        self.assertAlmostEqual(rep.partition_totals()["OBSERVED"], 1.0)
+
     def test_delta_contract_flags_missing_comparison(self):
         from lens.spotter import Answer
         from lens.coverage import assess

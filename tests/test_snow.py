@@ -76,8 +76,8 @@ class TestSnowflakeEngine(unittest.TestCase):
         sql, params, attrs, measures = self.eng._build_sql("[amount] [month] [year] = '2001'", 5000)
         self.assertIn('JOIN DEMO_DB.DEMO_SCHEMA."DATE_DIM" d1 ON d1."D_DATE_SK" = o."SOLD_DATE_SK"', sql)
         self.assertNotIn('"ITEM"', sql.split("WHERE")[0])
-        self.assertIn('LOWER(CAST(o."YEAR" AS TEXT)) = LOWER(?)', sql)
-        self.assertEqual(params, ["2001"])
+        self.assertIn('o."YEAR" = 2001', sql)   # numeric column: numeric compare, inlined
+        self.assertEqual(params, [])
 
     def test_build_sql_two_dims(self):
         # display names carry the dim prefix ([i brand]); both dims get joined
@@ -117,6 +117,17 @@ class TestSnowflakeEngine(unittest.TestCase):
             tokens, _ = agent.plan(q)
             out = self.eng.search(tokens)["contents"][0]
             self.assertTrue(out["data_rows"])
+
+    def test_numeric_and_set_filters(self):
+        sql, params, _, _ = self.eng._build_sql("[amount] [sold date sk] > '100'", 5000)
+        self.assertIn('o."SOLD_DATE_SK" > 100', sql)   # numeric compare, literal inlined
+        self.assertEqual(params, [])
+        sql2, params2, _, _ = self.eng._build_sql("[amount] [region] = 'West'", 5000)
+        self.assertIn('LOWER(CAST(o."REGION" AS TEXT)) = LOWER(?)', sql2)
+        self.assertEqual(params2, ["West"])
+        # a set value compiles to IN (...) — never AND-ed equality pairs
+        sql3, _, _, _ = self.eng._build_sql("[amount] [year] = '{2001, 2002}'", 5000)
+        self.assertIn('o."YEAR" IN (2001, 2002)', sql3)
 
     def test_sql_mode_executes_raw_select(self):
         eng = SnowflakeEngine(rest=self.fake, table="SALES", joins=JOINS, sql_mode=True)

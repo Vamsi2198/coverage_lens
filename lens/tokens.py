@@ -86,4 +86,7 @@ def named_in_question(token, question):
     val_words = _norm_words(token.value)
     if not val_words:
         return False
+    if token.value.strip().startswith("{"):
+        # set value {a, b, c}: every item must appear (order-independent)
+        return all((" " + w + " ") in q for w in val_words)
     return (" " + " ".join(val_words) + " ") in q
