@@ -6,82 +6,106 @@
 <title>Coverage Lens</title>
 <style>
 :root{
-  --bg:#f6f5f1; --panel:#ffffff; --ink:#1d1d1b; --muted:#6b6a64; --line:#e3e1da;
-  --verified:#2f7d4f; --observed:#3b6ea8; --excluded:#c27a12; --inconclusive:#8a8780;
-  --silent:#b3261e; --chip:#efede6; --accent:#1d1d1b;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --bg:#f5f4f0; --panel:#ffffff; --ink:#1c1c1a; --muted:#6f6d66; --line:#e4e2da;
+  --verified:#2e7d4f; --observed:#3b6ea8; --excluded:#c07c12; --inconclusive:#8a8780;
+  --silent:#b3261e; --chip:#efede6; --accent:#1c1c1a;
+  --ok:#2e7d4f; --warn:#c07c12; --mut:#9c998f;
+  --mono: ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --shadow:0 1px 2px rgba(30,28,20,.05),0 6px 20px -8px rgba(30,28,20,.10);
 }
 @media (prefers-color-scheme: dark){
-  :root{ --bg:#141412; --panel:#1d1d1a; --ink:#ecebe6; --muted:#9c9a92; --line:#2e2d29;
+  :root{ --bg:#141412; --panel:#1e1d1a; --ink:#ecebe6; --muted:#9c9a92; --line:#2e2d28;
     --verified:#5bb383; --observed:#6d9fd6; --excluded:#e0a240; --inconclusive:#77756e;
-    --silent:#ef6a5f; --chip:#28271f; --accent:#ecebe6; }
+    --silent:#ef6a5f; --chip:#26251f; --accent:#ecebe6;
+    --ok:#5bb383; --warn:#e0a240; --mut:#8a877e;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px -10px rgba(0,0,0,.6); }
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,"Segoe UI",Inter,Roboto,sans-serif}
-header{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;padding:20px 24px 12px;border-bottom:1px solid var(--line)}
-h1{font-size:20px;margin:0;letter-spacing:-.01em}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,"Segoe UI",Inter,Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;
+  padding:18px 28px 14px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(10px)}
+h1{font-size:21px;margin:0;letter-spacing:-.02em;font-weight:800}
 .sub{color:var(--muted);font-size:13px}
-.badge{font:600 11px/1 var(--mono);padding:5px 7px;border-radius:4px;background:var(--chip);color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
-.badge.mock{background:#c27a1222;color:var(--excluded)}
-.badge.live{background:#2f7d4f22;color:var(--verified)}
-nav{display:flex;gap:4px;padding:0 24px;border-bottom:1px solid var(--line)}
-nav button{all:unset;cursor:pointer;padding:12px 14px;color:var(--muted);border-bottom:2px solid transparent;font-weight:600}
-nav button.on{color:var(--ink);border-color:var(--accent)}
-main{max-width:1080px;margin:0 auto;padding:20px 24px 80px}
-.ask{display:flex;gap:8px}
-input[type=text],textarea{flex:1;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:11px 13px;width:100%}
-textarea{min-height:220px;font:13px/1.6 var(--mono)}
-.btn{all:unset;cursor:pointer;background:var(--accent);color:var(--bg);font-weight:600;padding:11px 18px;border-radius:8px;white-space:nowrap}
-.btn[disabled]{opacity:.45;cursor:default}
-.examples{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 18px}
-.examples button{all:unset;cursor:pointer;font-size:12.5px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
-.examples button:hover{color:var(--ink)}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;margin-top:16px}
-.label{font:600 11px/1 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:0 0 10px}
-.relay{border-left:3px solid var(--line);padding:2px 0 2px 14px;font-size:16px}
+.badge{font:700 11px/1 var(--mono);padding:6px 9px;border-radius:99px;background:var(--chip);color:var(--muted);text-transform:uppercase;letter-spacing:.05em;transition:all .2s}
+.badge.mock{background:#c07c1222;color:var(--excluded)}
+.badge.live{background:#2e7d4f22;color:var(--verified)}
+nav{display:flex;gap:6px;padding:14px 28px 0}
+nav button{all:unset;cursor:pointer;padding:9px 16px;color:var(--muted);border-radius:9px 9px 0 0;font-weight:650;border-bottom:2px solid transparent}
+nav button:hover{color:var(--ink)}
+nav button.on{color:var(--ink);border-color:var(--accent);background:var(--panel)}
+main{max-width:1120px;margin:0 auto;padding:22px 28px 90px}
+.ask{display:flex;gap:10px}
+input[type=text],textarea{flex:1;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:13px 16px;width:100%;box-shadow:var(--shadow)}
+input[type=text]:focus,textarea:focus{outline:none;border-color:var(--observed);box-shadow:0 0 0 3px color-mix(in srgb,var(--observed) 18%,transparent)}
+textarea{min-height:230px;font:13px/1.6 var(--mono);box-shadow:none}
+.btn{all:unset;cursor:pointer;background:var(--accent);color:var(--bg);font-weight:700;padding:13px 22px;border-radius:11px;white-space:nowrap;transition:transform .08s,opacity .15s}
+.btn:hover{opacity:.88}
+.btn:active{transform:scale(.97)}
+.btn[disabled]{opacity:.4;cursor:default;transform:none}
+.examples{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 20px;align-items:center}
+.examples .cap{font:700 11px/1 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-right:2px}
+.examples button{all:unset;cursor:pointer;font-size:12.5px;color:var(--muted);border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:6px 13px;transition:all .15s}
+.examples button:hover{color:var(--ink);border-color:var(--observed);transform:translateY(-1px)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:22px 24px;margin-top:18px;box-shadow:var(--shadow)}
+.label{font:700 11px/1 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin:0 0 10px}
+.relay{border-left:3px solid var(--line);padding:2px 0 2px 15px;font-size:16.5px}
 .tokens{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
-.tok{font:12.5px/1 var(--mono);padding:6px 8px;border-radius:5px;background:var(--chip)}
-.tok.unreq{background:#c27a1222;color:var(--excluded);outline:1px dashed var(--excluded)}
-.headline{font-size:28px;font-weight:700;letter-spacing:-.02em;margin:4px 0 2px}
-.verdict{margin:10px 0 2px;padding:10px 14px;border-left:3px solid var(--excluded);background:var(--chip);border-radius:0 8px 8px 0;font-size:15px}
+.tok{font:12.5px/1 var(--mono);padding:7px 9px;border-radius:6px;background:var(--chip)}
+.tok.unreq{background:#c07c1222;color:var(--excluded);outline:1.5px dashed var(--excluded)}
+.headline{font-size:30px;font-weight:800;letter-spacing:-.02em;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.verdict{margin:12px 0 2px;padding:11px 15px;border-left:3px solid var(--excluded);background:var(--chip);border-radius:0 10px 10px 0;font-size:14.5px}
+.contract.ok{border-left-color:var(--verified);background:color-mix(in srgb,var(--verified) 8%,transparent)}
+.contract.fail{border-left-color:var(--silent);background:color-mix(in srgb,var(--silent) 8%,transparent)}
 .denom{color:var(--muted);font-size:13.5px}
-.denom code{font-family:var(--mono);color:var(--ink)}
-.bar{display:flex;height:22px;border-radius:6px;overflow:hidden;margin:16px 0 8px;background:var(--chip)}
-.bar div{height:100%}
+.denom code{font-family:var(--mono);color:var(--ink);background:var(--chip);padding:2px 6px;border-radius:5px}
+.covrow{display:flex;gap:26px;align-items:center;flex-wrap:wrap}
+.bar{flex:1;min-width:240px;display:flex;height:28px;border-radius:8px;overflow:hidden;margin:16px 0 8px;background:var(--chip)}
+.bar div{height:100%;transition:width .7s cubic-bezier(.2,.8,.2,1);display:flex;align-items:center;justify-content:center;min-width:0}
+.bar div span{font:700 10.5px/1 var(--mono);color:#fff;white-space:nowrap;overflow:hidden}
 .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--muted)}
-.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .p-VERIFIED{background:var(--verified)} .p-OBSERVED{background:var(--observed)}
 .p-EXCLUDED{background:var(--excluded)}
 .p-INCONCLUSIVE{background:repeating-linear-gradient(45deg,var(--inconclusive) 0 4px,transparent 4px 7px);background-color:#8a878055}
+.donut{--size:104px;width:var(--size);height:var(--size);border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;box-shadow:inset 0 0 0 1px var(--line)}
+.donut-in{width:calc(var(--size) - 26px);height:calc(var(--size) - 26px);border-radius:50%;background:var(--panel);display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:var(--shadow)}
+.donut-in b{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums}
+.donut-in span{font:700 9px/1 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-top:2px}
 table{width:100%;border-collapse:collapse;font-size:13.5px}
-th{text-align:left;font:600 11px/1 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.05em;padding:8px 8px;border-bottom:1px solid var(--line)}
-td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{text-align:left;font:700 11px/1 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.05em;padding:9px 10px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:1}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:nth-child(even) td{background:color-mix(in srgb,var(--chip) 45%,transparent)}
 td.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
-.cause{font:600 12px/1.3 var(--mono)}
-.pill{display:inline-block;font:600 11px/1 var(--mono);padding:4px 6px;border-radius:4px;white-space:nowrap}
-.pill.yes{background:#2f7d4f22;color:var(--verified)}
+.cause{font:700 12px/1.3 var(--mono)}
+.pill{display:inline-block;font:700 11px/1 var(--mono);padding:5px 7px;border-radius:5px;white-space:nowrap}
+.pill.yes{background:#2e7d4f22;color:var(--verified)}
 .pill.no{background:#b3261e1f;color:var(--silent)}
 .pill.na{color:var(--muted)}
-.check{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.check{display:flex;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}
 .check:last-child{border:0}
-.sev{font:600 11px/1 var(--mono);padding:4px 6px;border-radius:4px;height:fit-content}
-.sev.high{background:#b3261e1f;color:var(--silent)} .sev.medium{background:#c27a1222;color:var(--excluded)} .sev.low{background:var(--chip);color:var(--muted)}
-details{margin-top:14px} summary{cursor:pointer;color:var(--muted);font-size:13px}
-pre{font:12px/1.55 var(--mono);background:var(--chip);padding:12px;border-radius:8px;overflow:auto;white-space:pre-wrap}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
-.stat .v{font-size:26px;font-weight:700;letter-spacing:-.02em}
+.sev{font:700 11px/1 var(--mono);padding:5px 7px;border-radius:5px;height:fit-content;text-transform:uppercase}
+.sev.high{background:#b3261e1f;color:var(--silent)} .sev.medium{background:#c07c1222;color:var(--excluded)} .sev.low{background:var(--chip);color:var(--muted)}
+details{margin-top:16px} summary{cursor:pointer;color:var(--muted);font-size:13px;font-weight:600}
+pre{font:12.5px/1.6 var(--mono);background:var(--chip);padding:14px 16px;border-radius:10px;overflow:auto;white-space:pre-wrap;position:relative;margin:6px 0 4px}
+.copy{all:unset;cursor:pointer;position:absolute;top:8px;right:8px;font:700 10.5px/1 var(--mono);color:var(--muted);background:var(--panel);border:1px solid var(--line);padding:5px 9px;border-radius:6px}
+.copy:hover{color:var(--ink);border-color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+.stat .v{font-size:27px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .stat .k{color:var(--muted);font-size:12.5px}
 .hist{display:flex;align-items:flex-end;gap:6px;height:120px;margin-top:8px}
-.hist div{flex:1;background:var(--observed);border-radius:3px 3px 0 0;position:relative;min-height:2px}
+.hist div{flex:1;background:var(--observed);border-radius:3px 3px 0 0;position:relative;min-height:2px;transition:height .5s}
 .hist span{position:absolute;bottom:-20px;left:0;right:0;text-align:center;font:10.5px var(--mono);color:var(--muted)}
 .hist b{position:absolute;top:-17px;left:0;right:0;text-align:center;font:600 11px var(--mono)}
-.mini{display:flex;height:8px;border-radius:3px;overflow:hidden;width:140px;background:var(--chip)}
+.mini{display:flex;height:8px;border-radius:3px;overflow:hidden;width:150px;background:var(--chip)}
 .rowq{cursor:pointer} .rowq:hover td{background:var(--chip)}
 .err{color:var(--silent);font-family:var(--mono);font-size:13px}
 .hidden{display:none}
-.spin{color:var(--muted);font-size:13px;margin-top:14px}
-@media (max-width:640px){ .ask{flex-direction:column} .headline{font-size:23px} .slices td:nth-child(4),.slices th:nth-child(4){display:none} }
-.scroll{overflow-x:auto}
+.loader{display:inline-block;width:14px;height:14px;border:2px solid var(--muted);border-top-color:var(--ink);border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:8px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{color:var(--muted);font-size:13.5px;margin-top:16px;display:flex;align-items:center}
+footer{padding:18px 28px 30px;text-align:center;color:var(--muted);font-size:12px}
+@media (max-width:640px){ .ask{flex-direction:column} .headline{font-size:24px} .slices td:nth-child(4),.slices th:nth-child(4){display:none} }
+.scroll{overflow-x:auto;max-height:360px;overflow-y:auto;border-radius:8px}
 </style>
 </head>
 <body>
@@ -94,21 +118,22 @@ pre{font:12px/1.55 var(--mono);background:var(--chip);padding:12px;border-radius
 <main>
   <section id="tab-one">
     <div class="ask">
-      <input id="q" type="text" placeholder="Ask Spotter a question" autocomplete="off">
+      <input id="q" type="text" placeholder="Ask a question — try a scope value, a share, or a comparison" autocomplete="off">
       <button id="go" class="btn">Ask</button>
     </div>
     <div class="examples" id="ex"></div>
     <div id="out"></div>
   </section>
   <section id="tab-batch" class="hidden">
-    <p class="sub">One question per line. Each one runs through Spotter, then through the same coverage probes.</p>
+    <p class="sub">One question per line. Each one runs through the agent, then the same coverage probes.</p>
     <textarea id="qs"></textarea>
-    <div style="margin-top:10px;display:flex;gap:10px;align-items:center">
+    <div style="margin-top:12px;display:flex;gap:12px;align-items:center">
       <button id="run" class="btn">Run batch</button><span id="prog" class="sub"></span>
     </div>
     <div id="bout"></div>
   </section>
 </main>
+<footer>Coverage ≠ correctness — a partial answer can be exact, and a full answer can still mix units.</footer>
 <script>
 const $ = s => document.querySelector(s);
 const pct = v => (v*100).toFixed(v*100 < 10 && v > 0 ? 1 : 0) + "%";
@@ -116,6 +141,7 @@ const big = v => v == null ? "—" : Math.abs(v) >= 1e6 ? (v/1e6).toFixed(1)+"M"
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const ORDER = ["VERIFIED","OBSERVED","EXCLUDED","INCONCLUSIVE"];
 const pill = v => v === true ? '<span class="pill yes">yes</span>' : v === false ? '<span class="pill no">silent</span>' : '<span class="pill na">—</span>';
+const copyText = b => { navigator.clipboard.writeText(b.getAttribute("data-copy")); b.textContent = "copied"; setTimeout(()=>b.textContent="copy", 1300); };
 
 fetch("/api/health").then(r=>r.json()).then(h=>{
   const m=$("#mode");
@@ -126,7 +152,9 @@ fetch("/api/health").then(r=>r.json()).then(h=>{
 });
 fetch("/api/questions").then(r=>r.json()).then(d=>{
   $("#qs").value = d.questions.join("\n");
-  d.questions.slice(0,5).forEach(q=>{ const b=document.createElement("button"); b.textContent=q; b.onclick=()=>{$("#q").value=q; ask();}; $("#ex").append(b); });
+  const cap = document.createElement("span"); cap.className = "cap"; cap.textContent = "Try";
+  $("#ex").append(cap);
+  d.questions.slice(0,6).forEach(q=>{ const b=document.createElement("button"); b.textContent=q; b.onclick=()=>{$("#q").value=q; ask();}; $("#ex").append(b); });
 });
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on", x===b));
@@ -137,39 +165,47 @@ $("#go").onclick = ask; $("#q").onkeydown = e => { if (e.key==="Enter") ask(); }
 
 async function ask(){
   const q = $("#q").value.trim(); if(!q) return;
-  $("#go").disabled = true; $("#out").innerHTML = '<p class="spin">Asking Spotter, then running the denominator probes…</p>';
+  $("#go").disabled = true;
+  $("#out").innerHTML = '<p class="spin"><span class="loader"></span>Asking the agent, then running the denominator probes…</p>';
   try{
     const r = await fetch("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q})});
     const d = await r.json();
-    $("#out").innerHTML = d.error ? `<p class="err">${esc(d.error)}</p>` : render(d);
-  }catch(e){ $("#out").innerHTML = `<p class="err">${esc(e)}</p>`; }
+    $("#out").innerHTML = d.error ? `<div class="card"><p class="err">${esc(d.error)}</p></div>` : render(d);
+  }catch(e){ $("#out").innerHTML = `<div class="card"><p class="err">${esc(e)}</p></div>`; }
   $("#go").disabled = false;
 }
 
 function bar(parts){
-  return `<div class="bar">${ORDER.map(p=>parts[p]>0.0005?`<div class="p-${p}" style="width:${Math.min(parts[p],1)*100}%" title="${p} ${pct(parts[p])}"></div>`:"").join("")}</div>`;
+  return `<div class="bar">${ORDER.map(p=>parts[p]>0.0005?`<div class="p-${p}" style="width:${Math.min(parts[p],1)*100}%"><span>${parts[p]>0.06?pct(parts[p]):""}</span></div>`:"").join("")}</div>`;
+}
+
+function donut(P){
+  const inc = P.VERIFIED + P.OBSERVED;
+  let acc = 0; const segs = [];
+  const push = (v,c) => { if(v > 0.0005){ segs.push(`${c} ${acc*360}deg ${(acc+v)*360}deg`); acc += v; } };
+  push(inc, "var(--ok)"); push(P.EXCLUDED, "var(--warn)"); push(P.INCONCLUSIVE, "var(--mut)");
+  return `<div class="donut" style="background:conic-gradient(${segs.join(",") || "var(--chip) 0 360deg"})">
+    <div class="donut-in"><b>${pct(inc)}</b><span>reflected</span></div></div>`;
 }
 
 function render(d){
   if(!d.partitions) return `<div class="card"><p class="label">No coverage</p><p>${esc(d.status)}: ${esc(d.narration||d.error||"")}</p></div>`;
   const P = d.partitions;
-  const DEMOTED = ["FANOUT_SUSPECTED","NAMED_SCOPE_NOT_APPLIED"];
-  const untrusted = d.slices.filter(s=>s.partition==="INCONCLUSIVE" && DEMOTED.includes(s.cause)).reduce((a,s)=>a+s.share,0);
-  const inc = P.VERIFIED + P.OBSERVED + untrusted;
+  const inc = P.VERIFIED + P.OBSERVED;
+  const silent = d.silent_excluded_share;
+  const isSql = /^\s*select\b/i.test(d.answer_query || "");
   const unreq = new Set(d.unrequested_filters);
   const toks = (d.answer_query.match(/top\s+\d+|\[[^\]]+\](?:\s*(?:!=|>=|<=|=|>|<)\s*(?:'[^']*'|-?\d+(?:\.\d+)?)|\.(?:'[^']*'|\w+))?|'[^']*'/gi) || []);
   const reqText = d.requested_filters.length ? d.requested_filters.map(f=>`<code>${esc(f)}</code>`).join(" ") : "none";
-  const silent = d.silent_excluded_share;
-  const isSql = /^\s*select\b/i.test(d.answer_query || "");
   return `
   <div class="card">
     <p class="label">What a relay host receives as text</p>
     <div class="relay">${esc(d.narration)}</div>
-    <p class="label" style="margin-top:16px">LLM-written query${isSql ? " (Snowflake SQL)" : " (search tokens)"}</p>
-    <pre style="margin:6px 0 4px">${esc(d.answer_query)}</pre>
+    <p class="label" style="margin-top:18px">LLM-written query${isSql ? " (Snowflake SQL)" : " (search tokens)"}</p>
+    <pre><button class="copy" data-copy="${esc(d.answer_query)}" onclick="copyText(this)">copy</button>${esc(d.answer_query)}</pre>
     ${isSql ? "" : `<div class="tokens">${toks.map(t=>`<span class="tok ${unreq.has(t.trim())?"unreq":""}" title="${unreq.has(t.trim())?"Not named in your question":""}">${esc(t)}</span>`).join("")}</div>`}
     ${(d.answer_columns||[]).length ? `
-      <p class="label" style="margin-top:14px">Query return values (${d.answer_row_count} row${d.answer_row_count===1?"":"s"}${d.answer_row_count>d.answer_rows.length?`, showing first ${d.answer_rows.length}`:""})</p>
+      <p class="label" style="margin-top:16px">Query return values (${d.answer_row_count} row${d.answer_row_count===1?"":"s"}${d.answer_row_count>d.answer_rows.length?`, first ${d.answer_rows.length}`:""})</p>
       <div class="scroll"><table style="margin-top:4px">
         <tr>${d.answer_columns.map(c=>`<th>${esc(c)}</th>`).join("")}</tr>
         ${d.answer_rows.map(r=>`<tr>${r.map(v=>{
@@ -181,14 +217,19 @@ function render(d){
   </div>
   <div class="card">
     <p class="label">Coverage of the population you asked about</p>
-    <div class="headline">${pct(P.VERIFIED + P.OBSERVED)} reflected${untrusted>0.0005?` <span style="color:var(--muted);font-weight:500">(+${pct(untrusted)} untrusted)</span>`:""} · ${pct(P.EXCLUDED)} excluded${P.INCONCLUSIVE>0.005?` · ${pct(P.INCONCLUSIVE)} inconclusive`:""}${silent>0.005?` · <span style="color:var(--silent)">${pct(silent)} silently</span>`:""}</div>
+    <div class="covrow">
+      ${donut(P)}
+      <div style="flex:1;min-width:260px">
+        <div class="headline">${pct(inc)} reflected${P.INCONCLUSIVE>0.005?` · ${pct(P.INCONCLUSIVE)} inconclusive`:""}</div>
+        <div class="denom">${d.denominator_value != null ? `Denominator: <code>${esc(d.denominator_query)}</code> = ${big(d.denominator_value)} · ` : ""}filters named in your question: ${reqText}</div>
+        ${bar(P)}
+        <div class="legend">${ORDER.map(p=>`<span><i class="p-${p}"></i>${p.toLowerCase()} ${pct(P[p])}</span>`).join("")}${silent>0.005?`<span style="color:var(--silent)">▲ ${pct(silent)} silent</span>`:""}</div>
+      </div>
+    </div>
     ${d.contract_check === "failed"
-      ? `<div class="verdict" style="border-left-color:var(--silent)">Intent contract: FAILED (${esc(d.intent)}) — ${esc(d.contract_detail)}</div>`
-      : `<div class="verdict" style="border-left-color:var(--verified)">Intent contract: OK (${esc(d.intent)})</div>`}
+      ? `<div class="verdict contract fail">Intent contract: FAILED (${esc(d.intent)}) — ${esc(d.contract_detail)}</div>`
+      : `<div class="verdict contract ok">Intent contract: OK (${esc(d.intent)})</div>`}
     ${d.verdict?`<div class="verdict">${esc(d.verdict)}</div>`:""}
-    <div class="denom">${d.denominator_value != null ? `Denominator: <code>${esc(d.denominator_query)}</code> = ${big(d.denominator_value)} · ` : ""}filters named in your question: ${reqText}</div>
-    ${bar(P)}
-    <div class="legend">${ORDER.map(p=>`<span><i class="p-${p}"></i>${p.toLowerCase()} ${pct(P[p])}</span>`).join("")}</div>
     <div class="scroll"><table class="slices" style="margin-top:16px">
       <tr><th>Partition</th><th class="num">Share</th><th>Cause</th><th>Detail</th><th>In payload</th><th>In narration</th></tr>
       ${d.slices.map(s=>`<tr><td><span class="pill" style="background:transparent;padding:0"><i class="p-${s.partition}" style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px"></i>${s.partition.toLowerCase()}</span></td>
@@ -198,7 +239,7 @@ function render(d){
   ${d.checks.length?`<div class="card"><p class="label">Semantic checks · coverage is not correctness</p>${d.checks.map(c=>`<div class="check"><span class="sev ${c.severity}">${c.severity}</span><div><div class="cause">${esc(c.check)}</div><div>${esc(c.detail)}${c.in_narration===false?' <span class="pill no">not in narration</span>':""}</div></div></div>`).join("")}</div>`:""}
   <div class="card">
     <details><summary>Probes run (${d.probes.length}) — every number above comes from these, no LLM involved</summary>
-      <table>${d.probes.map(p=>`<tr><td>${esc(p.purpose)}</td><td><code style="font-family:var(--mono);font-size:12px">${esc(p.query)}</code></td><td class="num">${p.error?`<span class="err">${esc(p.error)}</span>`:p.rows+" rows"+(p.truncated?" (truncated)":"")}</td></tr>`).join("")}</table>
+      <div class="scroll"><table>${d.probes.map(p=>`<tr><td>${esc(p.purpose)}</td><td><code style="font-family:var(--mono);font-size:12px">${esc(p.query)}</code></td><td class="num">${p.error?`<span class="err">${esc(p.error)}</span>`:p.rows+" rows"+(p.truncated?" (truncated)":"")}</td></tr>`).join("")}</table></div>
     </details>
     <details><summary>Spotter's steps (${d.steps.length}) · ${d.elapsed_s}s</summary><pre>${esc(d.steps.join("\n"))}</pre></details>
   </div>`;
@@ -207,8 +248,9 @@ function render(d){
 $("#run").onclick = async () => {
   const qs = $("#qs").value.split("\n").map(s=>s.trim()).filter(s=>s && !s.startsWith("#"));
   if(!qs.length) return;
-  $("#run").disabled = true; $("#bout").innerHTML = "";
+  $("#run").disabled = true; $("#bout").innerHTML = '<p class="spin"><span class="loader"></span>Running batch…</p>';
   const {job} = await (await fetch("/api/batch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({questions:qs})})).json();
+  $("#prog").textContent = "";
   const tick = async () => {
     const j = await (await fetch("/api/batch/"+job)).json();
     $("#prog").textContent = `${j.results.length} of ${j.total}`;
@@ -235,17 +277,16 @@ function renderBatch(j){
     <div class="hist" style="margin-bottom:26px">${keys.map(k=>`<div style="height:${(h[k]||0)/max*100}%"><b>${h[k]||""}</b><span>${k.split("-")[0]}</span></div>`).join("")}</div>
   </div>
   <div class="card"><p class="label">Failure taxonomy · why value fell outside the answer</p>
-    <table><tr><th>Cause</th><th class="num">Answers</th><th class="num">Mean share lost</th><th class="num">Silent in narration</th></tr>
+    <div class="scroll"><table><tr><th>Cause</th><th class="num">Answers</th><th class="num">Mean share lost</th><th class="num">Silent in narration</th></tr>
     ${causes.map(([c,n])=>`<tr><td class="cause">${esc(c)}</td><td class="num">${n}</td><td class="num">${pct(s.cause_mean_share[c]||0)}</td><td class="num">${s.silent_by_cause[c]||0}</td></tr>`).join("")}
     ${Object.entries(s.semantic_flags).map(([c,n])=>`<tr><td class="cause">${esc(c)} <span class="sub">(semantic check)</span></td><td class="num">${n}</td><td class="num">—</td><td class="num">—</td></tr>`).join("")}
-    </table>
+    </table></div>
   </div>
-  <div class="card"><p class="label">Per question · click to open</p>
-    <table>${rows.map((r,i)=>`<tr class="rowq" data-i="${i}"><td>${esc(r.question)}</td><td>${r.partitions?`<div class="mini">${ORDER.map(p=>r.partitions[p]>0.0005?`<div class="p-${p}" style="width:${Math.min(r.partitions[p],1)*100}%"></div>`:"").join("")}</div>`:`<span class="err">${esc(r.status)}</span>`}</td>
-      <td class="num">${r.partitions?pct(r.partitions.VERIFIED+r.partitions.OBSERVED):""}</td><td class="num">${r.silent_excluded_share>0.005?`<span class="pill no">${pct(r.silent_excluded_share)} silent</span>`:""}</td></tr>`).join("")}</table>
+  <div class="card"><p class="label">Per question · click to open the full report</p>
+    <div class="scroll"><table>${rows.map((r,i)=>`<tr class="rowq" data-i="${i}"><td>${esc(r.question)}</td><td>${r.contract_check==="failed"?'<span class="pill no">contract</span>':""}</td><td>${r.partitions?`<div class="mini">${ORDER.map(p=>r.partitions[p]>0.0005?`<div class="p-${p}" style="width:${Math.min(r.partitions[p],1)*100}%"></div>`:"").join("")}</div>`:`<span class="err">${esc(r.status)}</span>`}</td>
+      <td class="num">${r.partitions?pct(r.partitions.VERIFIED+r.partitions.OBSERVED):""}</td><td class="num">${r.silent_excluded_share>0.005?`<span class="pill no">${pct(r.silent_excluded_share)} silent</span>`:""}</td></tr>`).join("")}</table></div>
   </div>`;
 }
-// rows in the batch table open their full report in the Ask view
 document.addEventListener("click", e=>{
   const tr = e.target.closest(".rowq"); if(!tr || !window.__lastJob) return;
   const r = window.__lastJob.results[+tr.dataset.i];

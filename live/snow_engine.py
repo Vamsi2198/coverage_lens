@@ -121,27 +121,48 @@ class SnowflakeEngine:
               file=sys.stderr, flush=True)
 
     def _demo_questions(self, md, scope):
-        """Starter questions engineered to show off each coverage behavior on
-        THIS schema: open time scope (unrequested-filter), top-N cutoffs, and
-        clean baselines. Ordered so the interesting ones surface first."""
+        """Engaging starter questions built from REAL scope values, mixing
+        question types on purpose: clean scopes and rankings sit beside shapes
+        that commonly trip LLMs (share without a ratio, period comparison
+        without a delta, a scope value that doesn't exist) — so the chips demo
+        what Coverage Lens catches, not just the happy paths."""
         m = self._best_measure(md)
-        qs = []
-        if scope:
-            qs.append(f"What was {m} by {scope[0]}?")            # agent adds a time filter -> big exclusion
-        if len(scope) > 1:
-            qs.append(f"What was {m} by {scope[1]}?")            # second dim, same trap
-        if scope:
-            qs.append(f"Top 5 {scope[0]} by {m}")                # top-N cutoff, disclosed
+        alt = next((x for x in md if any(k in x for k in ("profit", "quantity", "net paid"))
+                    and x != m), None)
+        cat = self._sample_value("ITEM", "I_CATEGORY")
+        place = self._sample_value("CALL_CENTER", "CC_NAME")
         yc = self.year_column()
-        if yc:
-            yr = self.year_range()
-            # date_dim tables often carry placeholder centuries (1900-2100);
-            # only name a year when the range looks like real data
-            when = f" in {yr[1]}" if yr and 0 < (yr[1] - yr[0]) <= 60 else ""
-            qs.append(f"What was total {m}{when}?")              # clean baseline
-            if scope and when:
-                qs.append(f"What was {m} by {scope[0]}{when}?")  # clean grouped
-        return qs[:6]
+        yr = self.year_range() if yc else None
+        when = yr[1] if yr and 0 < (yr[1] - yr[0]) <= 60 else None
+        qs = []
+        if cat:
+            qs.append(f"What is total {m} for {cat}?")                       # clean named scope
+        qs.append(f"Top 5 i category by {m}")                                # top-N cutoff, disclosed
+        if place:
+            qs.append(f"What is total {m} in {place}?")                      # real region scope
+        qs.append(f"What share of {m} do the top 5 categories represent?")   # LLM often returns totals -> contract fail
+        if when:
+            qs.append(f"How did sales in {when} compare to {when - 1}?")     # delta question -> often not computed
+        if alt:
+            qs.append(f"What was {alt} by i category?")                      # grouping on a second measure
+        else:
+            qs.append(f"What was {m} by {scope[0] if scope else 'i category'}?")
+        qs.append("What is total cs sales price for vehicles?")              # fake scope value -> scope missed
+        return qs[:7]
+
+    def _sample_value(self, table, col):
+        """One real, human-readable distinct value from a dimension column."""
+        try:
+            _, rows = self.rest.rows(
+                f'SELECT DISTINCT "{col}" FROM {self.rest.database}.{self.rest.schema}."{table}" '
+                f'WHERE "{col}" IS NOT NULL LIMIT 8')
+            for r in rows:
+                v = str(r[0]).strip()
+                if v and len(v) <= 30 and not v.replace(".", "").replace(",", "").isdigit():
+                    return v
+        except SnowError:
+            pass
+        return None
 
     @staticmethod
     def _best_measure(md):

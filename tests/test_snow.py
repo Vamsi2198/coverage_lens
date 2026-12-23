@@ -102,10 +102,13 @@ class TestSnowflakeEngine(unittest.TestCase):
 
     def test_demo_questions_cover_the_story(self):
         qs = self.eng.auto_config["questions"]
-        self.assertTrue(any(q.startswith("Top 5") for q in qs))        # top-N trigger
-        self.assertTrue(any("by" in q and "?" in q for q in qs))       # grouping triggers
-        self.assertTrue(any(q.startswith("What was total") for q in qs))  # clean baseline
-        self.assertLessEqual(len(qs), 6)
+        self.assertTrue(any(q.startswith("Top 5") for q in qs))             # top-N trigger
+        self.assertTrue(any(q.startswith("What is total") and q.endswith("?") for q in qs))
+        self.assertTrue(any(" share " in f" {q.lower()} " for q in qs))    # share/contract demo
+        self.assertTrue(any("compare" in q for q in qs))                    # delta demo
+        self.assertTrue(any("vehicles" in q for q in qs))                   # fake-scope demo
+        self.assertTrue(any("by" in q and "?" in q for q in qs))            # grouping trigger
+        self.assertLessEqual(len(qs), 7)
 
     def test_offline_planner_generates_executable_snowflake_tokens(self):
         from live.agent import Agent, HeuristicProvider

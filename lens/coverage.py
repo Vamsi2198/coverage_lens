@@ -108,7 +108,7 @@ def verdict_line(rep):
         line = "Off target: the answer did not use the measure or breakdown your question asked for."
     elif "RATIO_NOT_COMPUTED" in checks:
         line = "Off target: you asked for a share/ratio, but the answer returned raw totals without computing it."
-    elif "NAMED_SCOPE_NOT_APPLIED" in checks:
+    elif "NAMED_SCOPE_NOT_APPLIED" in checks or "NAMED_SCOPE_UNRESOLVED" in checks:
         line = ("Scope missed: you named a value the answer has no filter for — "
                 "it covers more than you asked about, so nothing in it can be priced.")
     elif silent > 0.005:
@@ -174,6 +174,31 @@ def _pick_measure(result, toks, measures_hint):
 def _mentions(narration, *needles):
     n = (narration or "").lower()
     return any(x and x.lower() in n for x in needles)
+
+
+_SCOPE_PREP_RE = re.compile(r"\b(?:in|for|of)\s+([a-z0-9][a-z0-9 ']*?)\s*(?:\?|$)", re.I)
+_SCOPE_GENERIC = {"total", "sales", "revenue", "all", "each", "every", "across", "data", "dataset"}
+_SCOPE_CUT = {"do", "does", "did", "is", "are", "was", "were", "be", "been", "top", "bottom",
+              "best", "worst", "highest", "lowest", "no", "not"}
+
+
+def _scope_phrase(question, config):
+    """Extract the value the user scoped the question on ("in vehicles" -> "vehicles"),
+    minus known column/measure names and generic aggregate words. Empty if none."""
+    m = _SCOPE_PREP_RE.search(question or "")
+    if not m:
+        return ""
+    words = []
+    for w in tk._norm_words(m.group(1)):
+        if w in _SCOPE_GENERIC or w in _SCOPE_CUT:
+            break
+        words.append(w)
+    drop = {" ".join(tk._norm_words(c)) for c in config.get("scope_columns", [])}
+    drop |= {" ".join(tk._norm_words(c)) for c in config.get("measures", [])}
+    phrase = " ".join(words)
+    for d in sorted((d for d in drop if d), key=len, reverse=True):
+        phrase = phrase.replace(d, " ")
+    return " ".join(phrase.split())
 
 
 def assess(question, answer, narration, rest, config=None):
@@ -322,6 +347,7 @@ def assess(question, answer, narration, rest, config=None):
     # so the answer (and our denominator, built from its tokens) covers more than was asked.
     q_words = " " + " ".join(tk._norm_words(question)) + " "
     filtered_cols = {f.column.lower() for f in filters if f.column}
+    all_scope_vals = set()
     for scol in config.get("scope_columns", []):
         if scol.lower() in filtered_cols:
             continue
@@ -330,12 +356,23 @@ def assess(question, answer, narration, rest, config=None):
             vals = {str(r[0]) for r in res.rows if r and r[0] not in (None, "")}
         except RestError:
             continue
+        all_scope_vals |= {" ".join(tk._norm_words(v)) for v in vals}
         named = [v for v in vals if (" " + " ".join(tk._norm_words(v)) + " ") in q_words]
         if named:
             rep.checks.append({"check": "NAMED_SCOPE_NOT_APPLIED", "severity": "high",
                                "detail": f"The question names {scol} '{named[0]}' but the answer has no {scol} filter, "
                                          f"so it covers more than was asked."})
             demote = demote or "NAMED_SCOPE_NOT_APPLIED"
+    # Fallback pass: the question scopes on a value ("in vehicles", "for india") that
+    # exists in NO scope column, and the answer applied no filter for it -> the answer
+    # silently covers more than was asked, with no data value to match against.
+    scope_phrase = _scope_phrase(question, config)
+    if scope_phrase and scope_phrase not in all_scope_vals \
+            and not any(scope_phrase in " ".join(tk._norm_words(f.value)) for f in filters):
+        rep.checks.append({"check": "NAMED_SCOPE_UNRESOLVED", "severity": "high",
+                           "detail": f"The question scopes on '{scope_phrase}', which matches no value in any scope "
+                                     f"column, and the answer has no filter for it — it covers more than was asked."})
+        demote = demote or "NAMED_SCOPE_UNRESOLVED"
     if answer.ambiguous_phrases:
         rep.checks.append({"check": "AMBIGUOUS_PHRASES", "severity": "medium",
                            "detail": ", ".join(map(str, answer.ambiguous_phrases))})

@@ -227,6 +227,56 @@ class TestAgent(unittest.TestCase):
         self.assertEqual(rep.contract_check, "failed")
         self.assertTrue(rep.contract_detail.startswith("The question asks for a share"))
 
+    def test_named_scope_unresolved_flags_nonexistent_value(self):
+        from lens.spotter import Answer
+        from lens.coverage import assess
+
+        class ScopeRest:
+            def searchdata(self, query, ds):
+                if query == "[i category]":
+                    rows = [["Sports"], ["Music"], ["Children"], ["Shoes"], ["Electronics"]]
+                    return type("R", (), {"rows": rows, "columns": ["i category"], "truncated": False,
+                                          "numeric_columns": lambda s: [],
+                                          "total": lambda s, c: 0.0})()
+                return type("R", (), {"rows": [[100.0]], "columns": ["total cs sales price"],
+                                      "truncated": False,
+                                      "numeric_columns": lambda s: ["total cs sales price"],
+                                      "total": lambda s, c: 100.0})()
+
+        cfg = {"measures": ["cs sales price"], "scope_columns": ["i category"]}
+        rep = assess("What is total sales in vehicles", Answer(query="[cs sales price]"),
+                     "Total sales reached $100 with no filters.", ScopeRest(), cfg)
+        self.assertIn("NAMED_SCOPE_UNRESOLVED", {c["check"] for c in rep.checks})
+        self.assertEqual(rep.partition_totals()["INCONCLUSIVE"], 1.0)
+        self.assertIn("Scope missed", rep.to_dict()["verdict"])
+
+    def test_named_scope_unresolved_does_not_fire_when_value_exists_or_filtered(self):
+        from lens.spotter import Answer
+        from lens.coverage import assess
+
+        class ScopeRest:
+            def searchdata(self, query, ds):
+                if query == "[i category]":
+                    return type("R", (), {"rows": [["Sports"]], "columns": ["i category"], "truncated": False,
+                                          "numeric_columns": lambda s: [], "total": lambda s, c: 0.0})()
+                return type("R", (), {"rows": [[100.0]], "columns": ["total cs sales price"], "truncated": False,
+                                      "numeric_columns": lambda s: ["total cs sales price"],
+                                      "total": lambda s, c: 100.0})()
+
+        cfg = {"measures": ["cs sales price"], "scope_columns": ["i category"]}
+        ok = assess("What is total sales in Sports",
+                    Answer(query="[cs sales price] [i category] = 'Sports'"),
+                    "Sports sales were $100.", ScopeRest(), cfg)
+        self.assertNotIn("NAMED_SCOPE_UNRESOLVED", {c["check"] for c in ok.checks})
+        self.assertEqual(ok.partition_totals()["OBSERVED"], 1.0)
+        plain = assess("What is total sales", Answer(query="[cs sales price]"),
+                       "Total sales were $100.", ScopeRest(), cfg)
+        self.assertNotIn("NAMED_SCOPE_UNRESOLVED", {c["check"] for c in plain.checks})
+        share = assess("What share of total sales do top 5 represent",
+                       Answer(query="top 5 [i category] [cs sales price]"),
+                       "Top 5 shown.", ScopeRest(), cfg)
+        self.assertNotIn("NAMED_SCOPE_UNRESOLVED", {c["check"] for c in share.checks})
+
     def test_intent_checks_catch_substituted_measure_and_missing_grouping(self):
         from lens.spotter import Answer
         from lens.coverage import assess

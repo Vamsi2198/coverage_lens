@@ -81,6 +81,13 @@ OBSERVED/VERIFIED into INCONCLUSIVE:
     but the query has no filter on that column -> the answer covers MORE than
     asked.
 
+  NAMED_SCOPE_UNRESOLVED
+    Fallback pass for values that exist in NO scope column: the question scopes
+    on a value via "in/for/of <value>" (e.g. "total sales in vehicles") that
+    matches no distinct value, and the query applied no filter for it. Same
+    failure class as above, detected from the question's words alone. Generic
+    words (total, sales, top 5, ...) are stripped to avoid false positives.
+
   NAMED_MEASURE_NOT_APPLIED
     The question names a configured measure (e.g. "cs sales price"), but the
     query summed a different column (e.g. "cs coupon amt").

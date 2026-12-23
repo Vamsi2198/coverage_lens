@@ -44,11 +44,13 @@
     "cc class"
   ],
   "questions": [
-    "What was cs sales price by i category?",
-    "What was cs sales price by cc company name?",
+    "What is total cs sales price for Electronics?",
     "Top 5 i category by cs sales price",
-    "What was total cs sales price in 2002?",
-    "What was cs sales price by i category in 2002?"
+    "What is total cs sales price in NY Metro?",
+    "What share of cs sales price do the top 5 categories represent?",
+    "How did sales in 2002 compare to 2001?",
+    "What was cs net paid by i category?",
+    "What is total cs sales price for vehicles?"
   ],
   "source": "snowflake:TPCDS_10TB.TPCDS_SF10TCL.CATALOG_SALES",
   "tables": {
