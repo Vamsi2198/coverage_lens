@@ -77,6 +77,13 @@ def _norm_words(s):
     return [w for w in re.findall(r"[a-z0-9]+", s.lower()) if w not in _STOP]
 
 
+def squash(q):
+    """Collapse repeated characters at the START of a word so typo'd intent
+    words still match: 'tTop' -> 'top'. Mid-word doubles are legitimate
+    ('bottom', 'full'), so they are left alone."""
+    return re.sub(r"\b([A-Za-z])\1+", r"\1", q or "", flags=re.I)
+
+
 def named_in_question(token, question):
     """Did the question name this filter? Matches on the filter value (or,
     for date filters with a relative value, the phrase). Column names alone

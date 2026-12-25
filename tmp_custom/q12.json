@@ -1,0 +1,5 @@
+{
+  "question": "Which products had a spike in returns last quarter compared to the prior period?",
+  "status": "http_error",
+  "error": "HTTP Error 502: Bad Gateway"
+}

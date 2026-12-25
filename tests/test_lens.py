@@ -163,6 +163,151 @@ class TestCoverageOnMock(unittest.TestCase):
                                                      "detail": "Spotter applied [channel] = 'online'; ..."}))
 
 
+class TestCoverageUnit(unittest.TestCase):
+    """audit-logic checks against a stub REST layer — no server needed."""
+
+    CFG = {"measures": ["cs sales price", "cs coupon amt", "cs net profit"],
+           "scope_columns": ["i category", "cc class"],
+           "date_columns": ["d year"],
+           "columns": ["cs sales price", "cs coupon amt", "cs net profit",
+                       "cs order number", "i category", "cc class", "d year"]}
+
+    class R:
+        def __init__(self, rows, columns):
+            self.rows, self.columns, self.truncated = rows, columns, False
+
+        def numeric_columns(self):
+            out = []
+            for i, name in enumerate(self.columns):
+                vals = [r[i] for r in self.rows if r[i] is not None]
+                if vals and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals):
+                    out.append(name)
+            return out
+
+        def total(self, col):
+            i = self.columns.index(col)
+            return float(sum(r[i] for r in self.rows if isinstance(r[i], (int, float))))
+
+    class StubRest:
+        def __init__(self, handler):
+            self.handler, self.queries = handler, []
+
+        def searchdata(self, query, ds):
+            self.queries.append(query)
+            return self.handler(query)
+
+    def assess(self, question, audit_query, narration, handler, sql=None):
+        from lens.spotter import Answer
+        from lens.coverage import assess
+        rest = self.StubRest(handler)
+        rep = assess(question,
+                     Answer(query=sql or "SELECT SUM(X) FROM T", audit_query=audit_query),
+                     narration, rest, dict(self.CFG))
+        return rep, rest
+
+    @classmethod
+    def totals(cls, **by_substring):
+        """Route any probe (SQL or tokens) by the first matching substring;
+        earliest key wins. Scope-column listings are stubbed automatically."""
+        by_substring.setdefault("[i category]", ([["Sports"], ["Music"], ["Books"]], ["i category"]))
+        by_substring.setdefault("[cc class]", ([["large"], ["medium"]], ["cc class"]))
+
+        def handler(query):
+            for key, (rows, cols) in by_substring.items():
+                if key == "*" or key.lower() in query.lower():
+                    return cls.R(rows, cols)
+            raise AssertionError(f"unstubbed probe: {query}")
+        return handler
+
+    def checks(self, rep):
+        return {c["check"]: c for c in rep.checks}
+
+    def test_relative_date_resolved_for_probes(self):
+        rep, rest = self.assess(
+            "What were catalog sales last year?",
+            "[cs sales price] [d year] = 'last year'", "Catalog sales were $90.",
+            self.totals(**{"SUM(X)": ([[90.0]], ["cs sales price"]),
+                           "'2002'": ([[90.0]], ["total cs sales price"]),
+                           "[d year]": ([[2001], [2002], [2003]], ["d year"]),
+                           "*": ([[100.0]], ["total cs sales price"])}))
+        self.assertIn("RELATIVE_DATE_RESOLVED", self.checks(rep))
+        self.assertIn("'last year' -> 2002", self.checks(rep)["RELATIVE_DATE_RESOLVED"]["detail"])
+        self.assertIn("'2002'", rep.denominator_query)
+        self.assertEqual(rep.requested_filters, ["[d year] = '2002'"])
+
+    def test_named_period_without_date_filter_is_flagged(self):
+        rep, _ = self.assess(
+            "tTop 5 i category by cs sales price for 2001.",
+            "[cs sales price] [i category]", "Leaders listed.",
+            self.totals(**{"SUM(X)": ([[100.0]], ["cs sales price"]),
+                           "*": ([[100.0]], ["total cs sales price"])}))
+        checks = self.checks(rep)
+        self.assertIn("MISSING_REQUESTED_FILTER", checks)      # 2001 named, no date filter
+        self.assertIn("RANK_LIMIT_NOT_APPLIED", checks)        # top 5 asked, no LIMIT
+        self.assertNotIn("MISSING_REQUESTED_GROUPING", checks)  # i category IS grouped
+
+    def test_measure_stem_mismatch(self):
+        rep, _ = self.assess(
+            "Which category is #1 in sales?",
+            "[cs coupon amt]", "Coupon amt was $50.",
+            self.totals(**{"SUM(COUPON)": ([[50.0]], ["cs coupon amt"]),
+                           "*": ([[50.0]], ["total cs coupon amt"])}),
+            sql='SELECT SUM(COUPON) AS "cs coupon amt" FROM T')
+        self.assertIn("NAMED_MEASURE_NOT_APPLIED", self.checks(rep))
+        self.assertIn("'sales'", self.checks(rep)["NAMED_MEASURE_NOT_APPLIED"]["detail"])
+
+    def test_missing_subject_and_bottomn_negative_closes(self):
+        rep, _ = self.assess(
+            "Give me the bottom 3 categories by margin.",
+            "bottom 3 [i category] [cs net profit]", "Bottom three listed.",
+            self.totals(**{"SUM(NP)": ([["Sports", -400.0], ["Music", -350.0], ["Books", -350.0]],
+                                       ["cat", "cs net profit"]),
+                           "[cs net profit]": ([[-3670.0]], ["total cs net profit"])}),
+            sql='SELECT CAT, SUM(NP) FROM T GROUP BY CAT')
+        checks = self.checks(rep)
+        self.assertIn("MEASURE_NOT_IN_SCHEMA", checks)  # margin isn't in the model
+        # the reproduce returns the bottom-3 groups (-1100 of -3670 total):
+        # the negative complement must be booked as the cutoff, not residual
+        causes = {s.cause for s in rep.slices}
+        self.assertIn("TOP_N_CUTOFF", causes)
+        self.assertNotIn("UNEXPLAINED_RESIDUAL", causes)
+        self.assertAlmostEqual(sum(s.share for s in rep.slices), 1.0, places=3)
+
+    def test_scope_stoplist_blocks_adjective_false_positive(self):
+        rep, _ = self.assess(
+            "Summarize feedback for every row in a large table.",
+            "[cs sales price]", "Total is $100.",
+            self.totals(**{"SUM(X)": ([[100.0]], ["cs sales price"]),
+                           "*": ([[100.0]], ["total cs sales price"])}))
+        self.assertNotIn("NAMED_SCOPE_NOT_APPLIED", self.checks(rep))
+        self.assertIn("MEASURE_NOT_IN_SCHEMA", self.checks(rep))  # 'feedback' isn't in the model
+
+    def test_unjoined_gate_skips_measure_only_filters(self):
+        rep, _ = self.assess(
+            "How many orders had sales price above $100?",
+            "[cs order number] [cs sales price] > '100'", "Orders totaled a lot.",
+            self.totals(**{"SUM(ORD)": ([[1.7e18]], ["cs order number"]),
+                           "*": ([[1.7e18]], ["total cs order number"])}),
+            sql='SELECT SUM(ORD) FROM T WHERE PRICE > 100')
+        # filter is on a measure column: F - S would be the filter complement, not unjoined rows
+        self.assertNotIn("UNJOINED_BUCKET", self.checks(rep))
+        self.assertIn("NAMED_MEASURE_NOT_APPLIED", self.checks(rep))
+
+    def test_narration_number_and_causal_checks(self):
+        ok, _ = self.assess("What was total cs sales price?",
+                            "[cs sales price]", "The total was $100.",
+                            self.totals(**{"SUM(X)": ([[100.0]], ["cs sales price"]),
+                                           "*": ([[100.0]], ["total cs sales price"])}))
+        self.assertNotIn("NARRATION_NUMBER_MISMATCH", self.checks(ok))
+        self.assertNotIn("NARRATION_CAUSAL", self.checks(ok))
+        bad, _ = self.assess("What was total cs sales price?",
+                             "[cs sales price]", "The total was $5000 due to a promo.",
+                             self.totals(**{"SUM(X)": ([[100.0]], ["cs sales price"]),
+                                            "*": ([[100.0]], ["total cs sales price"])}))
+        self.assertIn("NARRATION_NUMBER_MISMATCH", self.checks(bad))
+        self.assertIn("NARRATION_CAUSAL", self.checks(bad))
+
+
 class TestSurfaces(unittest.TestCase):
     def test_day0_probe_mock(self):
         p = subprocess.run([sys.executable, os.path.join(ROOT, "day0_probe.py"), "--mock"],

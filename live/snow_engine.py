@@ -113,6 +113,9 @@ class SnowflakeEngine:
         pref = ("category", "name", "type", "class", "brand")
         scope = sorted(scope_set, key=lambda s: (next((i for i, k in enumerate(pref) if k in s), 99), s))[:10]
         md = [m.replace("_", " ").lower() for m in self.measures]
+        date_cols = sorted({c.replace("_", " ").lower() for cols in self.sf_columns.values()
+                            for c in cols
+                            if any(k in c.lower().split("_") for k in ("year", "quarter", "month", "week"))})
         self.auto_config = {
             "data_source_id": f"{self.fact}-model",
             "measures": md,
@@ -120,6 +123,8 @@ class SnowflakeEngine:
             "anchors": [],
             "treat_as_requested": [],
             "scope_columns": scope,
+            "date_columns": date_cols,
+            "columns": sorted(self.known),
             "questions": self._demo_questions(md, scope),
         }
         self._write_config()

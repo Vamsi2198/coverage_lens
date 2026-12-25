@@ -94,7 +94,7 @@ class TestAgent(unittest.TestCase):
             name = "fake-llm"
 
             def complete(self, system, user):
-                if user.startswith("You are Spotter, an enterprise analytics agent. The user asked"):
+                if user.startswith("You are an enterprise analytics agent. The user asked"):
                     return "Sports leads."
                 return json.dumps({
                     "title": "Top region",
@@ -161,29 +161,46 @@ class TestAgent(unittest.TestCase):
         from lens.coverage import assess
 
         class BucketRest:
+            def __init__(self):
+                self.fact_calls = 0  # S, then T, then the fact-only probe all
+                                     # send "[cs sales price]" — simulate the
+                                     # engine's join-vs-no-join by call order
             def searchdata(self, query, ds):
                 if query.startswith("SELECT"):
-                    return type("R", (), {"rows": [[130.0]], "columns": ["cs sales price"],
+                    return type("R", (), {"rows": [["Sports", 130.0]],
+                                          "columns": ["i category", "cs sales price"],
                                           "truncated": False,
                                           "numeric_columns": lambda s: ["cs sales price"],
                                           "total": lambda s, c: 130.0})()
-                val = 130.0 if "sports" in query.lower() else 150.0
+                if query.strip() == "[cs sales price]":
+                    self.fact_calls += 1
+                    val = 150.0 if self.fact_calls >= 3 else 130.0
+                else:
+                    val = 130.0
                 return type("R", (), {"rows": [[val]], "columns": ["total cs sales price"],
                                       "truncated": False,
                                       "numeric_columns": lambda s: ["total cs sales price"],
                                       "total": lambda s, c: val})()
 
+        cfg = {"measures": ["cs sales price"], "scope_columns": []}
+        # pure grouping, no filters: fact total (150) exceeds the joined scoped
+        # total (130) -> the difference is a genuine unjoined/NULL-key leak
         sql = ('SELECT SUM(CS_SALES_PRICE) AS "cs sales price" FROM CATALOG_SALES f '
-               'JOIN ITEM d ON f.CS_ITEM_SK = d.I_ITEM_SK WHERE d.I_CATEGORY = \'Sports\'')
-        rep = assess("What was total cs sales price for Sports?",
-                     Answer(query=sql, audit_query="[cs sales price] [i category] = 'Sports'"),
-                     "Sports sales were $130.", BucketRest(),
-                     {"measures": ["cs sales price"], "scope_columns": []})
+               'JOIN ITEM d ON f.CS_ITEM_SK = d.I_ITEM_SK GROUP BY d.I_CATEGORY')
+        rep = assess("What was cs sales price by i category?",
+                     Answer(query=sql, audit_query="[cs sales price] [i category]"),
+                     "Sports sales were $130.", BucketRest(), cfg)
         self.assertEqual(rep.intent, "SCALAR_AGGREGATE")
         self.assertEqual(rep.contract_check, "ok")
         checks = {c["check"]: c for c in rep.checks}
         self.assertIn("UNJOINED_BUCKET", checks)
         self.assertEqual(rep.partition_totals()["OBSERVED"], 1.0)
+        # a dimension-column filter contaminates the same arithmetic (the gap
+        # then mixes the filter complement with any join leak) -> stay silent
+        rep2 = assess("What was total cs sales price for Sports?",
+                      Answer(query=sql, audit_query="[cs sales price] [i category] = 'Sports'"),
+                      "Sports sales were $130.", BucketRest(), cfg)
+        self.assertNotIn("UNJOINED_BUCKET", {c["check"] for c in rep2.checks})
 
     def test_comparison_with_in_clause_passes_contract(self):
         from lens.spotter import Answer

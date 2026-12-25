@@ -1,0 +1,5 @@
+{
+  "question": "What is total sales revenue by item category and promotion?",
+  "status": "http_error",
+  "error": "HTTP Error 502: Bad Gateway"
+}

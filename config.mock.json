@@ -21,5 +21,12 @@
   "scope_columns": [
     "channel",
     "region"
+  ],
+  "date_columns": [
+    "year"
+  ],
+  "columns": [
+    "revenue", "units", "order id", "year", "month", "region", "channel",
+    "product", "store id", "currency", "store manager"
   ]
 }

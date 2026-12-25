@@ -1,0 +1,176 @@
+{
+  "question": "What were catalog sales last year?",
+  "answer_title": "Total cs sales price",
+  "answer_query": "[cs sales price]",
+  "narration": "Catalog sales last year totaled $723,463,432,141.74. This figure represents the aggregate sales price across all catalog transactions with no additional filters or groupings applied.",
+  "measure": "cs sales price",
+  "denominator_query": "[cs sales price]",
+  "denominator_value": 723463432141.74,
+  "requested_filters": [],
+  "unrequested_filters": [],
+  "slices": [
+    {
+      "partition": "INCONCLUSIVE",
+      "share": 1.0,
+      "value": 723463432141.74,
+      "cause": "MISSING_REQUESTED_FILTER",
+      "detail": "Included in the answer, but a semantic check failed, so its value can't be trusted as shown.",
+      "in_payload": null,
+      "in_narration": null
+    }
+  ],
+  "checks": [
+    {
+      "check": "MISSING_REQUESTED_FILTER",
+      "severity": "high",
+      "detail": "The question names a period, but the answer has no filter on any date column \u2014 it covers every period."
+    }
+  ],
+  "spotter_warnings": [],
+  "probes": [
+    {
+      "purpose": "reproduce the answer",
+      "query": "[cs sales price]",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "denominator: filters named in the question",
+      "query": "[cs sales price]",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "answer filters, no grouping",
+      "query": "[cs sales price]",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of i category",
+      "query": "[i category]",
+      "rows": 10,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc division name",
+      "query": "[cc division name]",
+      "rows": 6,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc street name",
+      "query": "[cc street name]",
+      "rows": 26,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc name",
+      "query": "[cc name]",
+      "rows": 27,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc company name",
+      "query": "[cc company name]",
+      "rows": 6,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of d day name",
+      "query": "[d day name]",
+      "rows": 7,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of d quarter name",
+      "query": "[d quarter name]",
+      "rows": 801,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc street type",
+      "query": "[cc street type]",
+      "rows": 13,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc class",
+      "query": "[cc class]",
+      "rows": 3,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of i product name",
+      "query": "[i product name]",
+      "rows": 3583,
+      "truncated": false
+    }
+  ],
+  "answer_columns": [
+    "total cs sales price"
+  ],
+  "answer_rows": [
+    [
+      723463432141.74
+    ]
+  ],
+  "answer_row_count": 1,
+  "intent": "SCALAR_AGGREGATE",
+  "contract_check": "ok",
+  "contract_detail": "",
+  "t_value": 723463432141.74,
+  "g_value": 723463432141.74,
+  "walkthrough": [
+    {
+      "title": "Reproduce the answer (G)",
+      "body": "Re-ran the agent's query on the engine and summed the returned 'total cs sales price' rows: G = 723,463,432,141.74. The answer's own numbers, re-measured.",
+      "query": "[cs sales price]",
+      "icon": "1"
+    },
+    {
+      "title": "Build your scope \u2014 the denominator S",
+      "body": "Kept only the filters you named (none \u2014 the whole population) and summed the same measure: S = 723,463,432,141.74. This is everything your question refers to.",
+      "query": "[cs sales price]",
+      "icon": "2"
+    },
+    {
+      "title": "Strip grouping & limits \u2014 filtered total T",
+      "body": "Applied all of the answer's filters but removed GROUP BY / ORDER BY / LIMIT: T = 723,463,432,141.74. If T is smaller than S, the agent narrowed the population on its own.",
+      "query": "[cs sales price]",
+      "icon": "3"
+    },
+    {
+      "title": "Semantic & intent checks",
+      "body": "MISSING_REQUESTED_FILTER: The question names a period, but the answer has no filter on any date column \u2014 it covers every period.",
+      "icon": "4"
+    },
+    {
+      "title": "Disclosure check",
+      "body": "Compared the agent's written text against every exclusion: 0.0% of the excluded value is never mentioned \u2014 silent.",
+      "icon": "5"
+    },
+    {
+      "title": "Verdict",
+      "body": "REFLECTED 0.0% \u00b7 EXCLUDED 0.0% \u00b7 INCONCLUSIVE 100.0%. Unaccounted: 100% of what you asked about can't be reconciled by the probes.",
+      "icon": "6"
+    }
+  ],
+  "status": "ok",
+  "partitions": {
+    "VERIFIED": 0.0,
+    "OBSERVED": 0.0,
+    "EXCLUDED": 0.0,
+    "INCONCLUSIVE": 1.0
+  },
+  "silent_excluded_share": 0,
+  "verdict": "Unaccounted: 100% of what you asked about can't be reconciled by the probes.",
+  "steps": [
+    "Choosing data and columns",
+    "Interpreting the question. "
+  ],
+  "elapsed_s": 4.2,
+  "timed_out": false,
+  "iframe_url": "",
+  "extra_answers": 0
+}

@@ -21,6 +21,13 @@
     "channel",
     "region"
   ],
+  "date_columns": [
+    "year"
+  ],
+  "columns": [
+    "revenue", "units", "order id", "year", "month", "region", "channel",
+    "product", "store id", "currency", "store manager"
+  ],
   "tables": {
     "_note": "Optional. Only used by server.py --live-agent: load YOUR CSVs instead of the bundled demo data. Column types: text | int | float. First table (or 'fact') is the default; 'join' adds a dimension table (duplicate keys are preserved, so fan-out stays measurable).",
     "fact": "orders",

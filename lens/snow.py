@@ -67,7 +67,7 @@ class SnowflakeREST:
             e.get("SNOWFLAKE_PRIVATE_KEY", "") or (default_key if os.path.exists(default_key) else ""))
         self.auth = (e.get("SNOWFLAKE_AUTH", "") or "").lower()
         self.use_key = bool(self.private_key) and (not self.password or self.auth in ("key", "keypair", "jwt"))
-        self.timeout = int(timeout if timeout is not None else e.get("LENS_HTTP_TIMEOUT", "240"))
+        self.timeout = int(timeout if timeout is not None else e.get("LENS_HTTP_TIMEOUT", "600"))
         if not (self.account and self.user and (self.password or self.private_key)):
             raise SnowError("Set SNOWFLAKE_ACCOUNT and SNOWFLAKE_USER, plus either "
                             "SNOWFLAKE_PASSWORD or a private key file.")
@@ -234,7 +234,7 @@ class SnowflakeREST:
         if resp.get("code") == "333334" and handle:
             print(f"[snow] query running asynchronously (handle {handle}); polling...", file=sys.stderr, flush=True)
         while resp.get("code") == "333334" and resp.get("statementHandle") and time.time() < deadline:
-            time.sleep(4)
+            time.sleep(min(4 + 2 * retries, 15))  # growing backoff: 4s, 6s, 8s ... capped at 15s
             status_req = urllib.request.Request(
                 f"{self.host}/api/v2/statements/{resp['statementHandle']}",
                 headers={**self._base_headers(), "Authorization": self._token_header(),
@@ -244,22 +244,27 @@ class SnowflakeREST:
                     resp = json.loads(r.read().decode("utf-8", "replace"))
                 retries = 0
             except urllib.error.HTTPError as e:
+                body = e.read().decode("utf-8", "replace")
+                if e.code == 408 and "333334" in body:
+                    continue  # Snowflake's normal "still running" signal: keep polling to the deadline
                 if e.code in (408, 429, 500, 502, 503, 504):
                     retries += 1
-                    if retries > 4:
-                        raise SnowError(f"Snowflake status poll failed repeatedly (HTTP {e.code}) "
-                                        f"for handle {handle}") from None
-                    print(f"[snow] transient poll error HTTP {e.code}; retrying ({retries}/4)...",
+                    if retries > 10:
+                        raise SnowError(
+                            f"Snowflake status poll failed repeatedly (HTTP {e.code}) for handle {handle}. "
+                            f"The query is still running server-side — on an X-Small warehouse heavy "
+                            f"group-bys can outlast the gateway; resize the warehouse or retry.") from None
+                    print(f"[snow] transient poll error HTTP {e.code}; retrying ({retries}/10)...",
                           file=sys.stderr, flush=True)
                     continue
                 raise SnowError(f"Snowflake status poll failed: HTTP {e.code}: "
-                                f"{e.read().decode('utf-8', 'replace')[:200]}") from None
+                                f"{body[:200]}") from None
             except urllib.error.URLError as e:
                 retries += 1
-                if retries > 4:
+                if retries > 10:
                     raise SnowError(f"Snowflake status poll failed repeatedly ({e.reason}) "
                                     f"for handle {handle}") from None
-                print(f"[snow] transient poll error ({e.reason}); retrying ({retries}/4)...",
+                print(f"[snow] transient poll error ({e.reason}); retrying ({retries}/10)...",
                       file=sys.stderr, flush=True)
                 continue
             if resp.get("code") == "333334" and time.time() - last_beat >= 10:

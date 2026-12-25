@@ -25,7 +25,7 @@ import sys
 import time
 import urllib.request
 
-NARRATE = """You are Spotter, an enterprise analytics agent. The user asked: "{question}"
+NARRATE = """You are an enterprise analytics agent. The user asked: "{question}"
 You ran this query: {tokens}
 The engine returned these rows (columns: {columns}):
 {rows}
@@ -77,7 +77,7 @@ def build_system(engine):
   ranked groups:    top 5 [{example_dim}] [{default_measure}]
   - Listing a dimension next to a measure groups by that dimension automatically.
   - String filter values use single quotes: [{example_dim}] = 'some value'."""
-    return f"""You are Spotter, an enterprise analytics agent. Translate the user's plain-language
+    return f"""You are an enterprise analytics agent. Translate the user's plain-language
 question into a search-token query over the exact schema below.
 
 Tables and joins:
@@ -238,7 +238,7 @@ def build_sql_system(engine):
     cols = " ".join(f"[{c}]" for c in sorted(engine.known))
     rest = getattr(engine, "rest", None)
     fq = f"{rest.database}.{rest.schema}" if rest else engine.fact
-    return f"""You are Spotter, an enterprise analytics agent. Write ONE read-only Snowflake SQL SELECT query
+    return f"""You are an enterprise analytics agent. Write ONE read-only Snowflake SQL SELECT query
 to answer the user's question over this exact schema (database.schema = {fq}):
 
 Tables (fact + dimensions):

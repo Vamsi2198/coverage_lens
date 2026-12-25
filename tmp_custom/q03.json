@@ -1,0 +1,209 @@
+{
+  "question": "Compare category sales across all channels.",
+  "answer_title": "Total cs coupon amt",
+  "answer_query": "[cs coupon amt] [d year] = '1999'",
+  "narration": "Total catalog sales coupon amounts for the year 1999 reached $724,986,392,086.59. This figure reflects the aggregate performance filtered specifically for that year across the analyzed dataset.",
+  "measure": "cs coupon amt",
+  "denominator_query": "[cs coupon amt]",
+  "denominator_value": 3654098796515.05,
+  "requested_filters": [],
+  "unrequested_filters": [
+    "[d year] = '1999'"
+  ],
+  "slices": [
+    {
+      "partition": "INCONCLUSIVE",
+      "share": 0.19840360987995637,
+      "value": 724986392086.59,
+      "cause": "NAMED_MEASURE_NOT_APPLIED",
+      "detail": "Included in the answer, but a semantic check failed, so its value can't be trusted as shown.",
+      "in_payload": null,
+      "in_narration": null
+    },
+    {
+      "partition": "EXCLUDED",
+      "share": 0.8015963901200437,
+      "value": 2929112404428.46,
+      "cause": "UNREQUESTED_FILTER",
+      "detail": "The agent applied [d year] = '1999'; the question didn't name it.",
+      "in_payload": true,
+      "in_narration": true
+    }
+  ],
+  "checks": [
+    {
+      "check": "NAMED_MEASURE_NOT_APPLIED",
+      "severity": "high",
+      "detail": "The question is about 'sales', but the answer measured cs coupon amt."
+    },
+    {
+      "check": "MEASURE_NOT_IN_SCHEMA",
+      "severity": "medium",
+      "detail": "'channels' (named in the question) isn't a measure or dimension in this model; the agent answered with cs coupon amt instead."
+    }
+  ],
+  "spotter_warnings": [],
+  "probes": [
+    {
+      "purpose": "reproduce the answer",
+      "query": "[cs coupon amt] [d year] = '1999'",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "denominator: filters named in the question",
+      "query": "[cs coupon amt]",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "answer filters, no grouping",
+      "query": "[cs coupon amt] [d year] = '1999'",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "fact total without dimension joins",
+      "query": "[cs coupon amt]",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of i category",
+      "query": "[i category]",
+      "rows": 10,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc division name",
+      "query": "[cc division name]",
+      "rows": 6,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc street name",
+      "query": "[cc street name]",
+      "rows": 26,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc name",
+      "query": "[cc name]",
+      "rows": 27,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc company name",
+      "query": "[cc company name]",
+      "rows": 6,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of d day name",
+      "query": "[d day name]",
+      "rows": 7,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of d quarter name",
+      "query": "[d quarter name]",
+      "rows": 801,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc street type",
+      "query": "[cc street type]",
+      "rows": 13,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc class",
+      "query": "[cc class]",
+      "rows": 3,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of i product name",
+      "query": "[i product name]",
+      "rows": 3583,
+      "truncated": false
+    },
+    {
+      "purpose": "isolate unrequested filter [d year] = '1999'",
+      "query": "[cs coupon amt] [d year] = '1999'",
+      "rows": 1,
+      "truncated": false
+    }
+  ],
+  "answer_columns": [
+    "total cs coupon amt"
+  ],
+  "answer_rows": [
+    [
+      724986392086.59
+    ]
+  ],
+  "answer_row_count": 1,
+  "intent": "SCALAR_AGGREGATE",
+  "contract_check": "ok",
+  "contract_detail": "",
+  "t_value": 724986392086.59,
+  "g_value": 724986392086.59,
+  "walkthrough": [
+    {
+      "title": "Reproduce the answer (G)",
+      "body": "Re-ran the agent's query on the engine and summed the returned 'total cs coupon amt' rows: G = 724,986,392,086.59. The answer's own numbers, re-measured.",
+      "query": "[cs coupon amt] [d year] = '1999'",
+      "icon": "1"
+    },
+    {
+      "title": "Build your scope \u2014 the denominator S",
+      "body": "Kept only the filters you named (none \u2014 the whole population) and summed the same measure: S = 3,654,098,796,515.05. This is everything your question refers to.",
+      "query": "[cs coupon amt]",
+      "icon": "2"
+    },
+    {
+      "title": "Strip grouping & limits \u2014 filtered total T",
+      "body": "Applied all of the answer's filters but removed GROUP BY / ORDER BY / LIMIT: T = 724,986,392,086.59. If T is smaller than S, the agent narrowed the population on its own.",
+      "query": "[cs coupon amt] [d year] = '1999'",
+      "icon": "3"
+    },
+    {
+      "title": "Gap 1 \u2014 filters you didn't name (S - T = 2,929,112,404,428.46)",
+      "body": "The answer applied filters the question never named. Isolating each one: '[d year] = '1999'' removed 80.2%. This value is booked as EXCLUDED (UNREQUESTED_FILTER).",
+      "icon": "4"
+    },
+    {
+      "title": "Semantic & intent checks",
+      "body": "NAMED_MEASURE_NOT_APPLIED: The question is about 'sales', but the answer measured cs coupon amt. MEASURE_NOT_IN_SCHEMA: 'channels' (named in the question) isn't a measure or dimension in this model; the agent answered with cs coupon amt instead.",
+      "icon": "5"
+    },
+    {
+      "title": "Disclosure check",
+      "body": "Compared the agent's written text against every exclusion: 0.0% of the excluded value is never mentioned \u2014 silent.",
+      "icon": "6"
+    },
+    {
+      "title": "Verdict",
+      "body": "REFLECTED 0.0% \u00b7 EXCLUDED 80.2% \u00b7 INCONCLUSIVE 19.8%. Off target: the answer did not use the measure or breakdown your question asked for.",
+      "icon": "7"
+    }
+  ],
+  "status": "ok",
+  "partitions": {
+    "VERIFIED": 0.0,
+    "OBSERVED": 0.0,
+    "EXCLUDED": 0.8015963901200437,
+    "INCONCLUSIVE": 0.19840360987995637
+  },
+  "silent_excluded_share": 0,
+  "verdict": "Off target: the answer did not use the measure or breakdown your question asked for.",
+  "steps": [
+    "Choosing data and columns",
+    "Interpreting the question. "
+  ],
+  "elapsed_s": 7.6,
+  "timed_out": false,
+  "iframe_url": "",
+  "extra_answers": 0
+}

@@ -1,0 +1,298 @@
+{
+  "question": "What is the average order value by region?",
+  "answer_title": "Average Order Value by Call Center Region",
+  "answer_query": "SELECT \"CC_NAME\" AS \"cc name\", SUM(\"CS_NET_PAID\") AS \"cs net paid\" FROM \"TPCDS_10TB\".\"TPCDS_SF10TCL\".\"CATALOG_SALES\" f INNER JOIN \"TPCDS_10TB\".\"TPCDS_SF10TCL\".\"CALL_CENTER\" d3 ON f.\"CS_CALL_CENTER_SK\" = d3.\"CC_CALL_CENTER_SK\" GROUP BY \"CC_NAME\"",
+  "narration": "The average order value across the eight analyzed call center regions is approximately 1.21 trillion, led closely by California_2 at 1.",
+  "measure": "cs net paid",
+  "denominator_query": "[cs net paid]",
+  "denominator_value": 32881948790179.56,
+  "requested_filters": [],
+  "unrequested_filters": [],
+  "slices": [
+    {
+      "partition": "INCONCLUSIVE",
+      "share": 0.9974854709065761,
+      "value": 32799266173298.18,
+      "cause": "NAMED_MEASURE_NOT_APPLIED",
+      "detail": "Included in the answer, but a semantic check failed, so its value can't be trusted as shown.",
+      "in_payload": null,
+      "in_narration": null
+    }
+  ],
+  "checks": [
+    {
+      "check": "NAMED_MEASURE_NOT_APPLIED",
+      "severity": "high",
+      "detail": "The question is about 'order', but the answer measured cs net paid."
+    },
+    {
+      "check": "RATIO_NOT_COMPUTED",
+      "severity": "high",
+      "detail": "The question asks for a share, ratio, or average, but the query returned raw totals without computing one."
+    },
+    {
+      "check": "MEASURE_NOT_IN_SCHEMA",
+      "severity": "medium",
+      "detail": "'region' (named in the question) isn't a measure or dimension in this model; the agent answered with cs net paid instead."
+    }
+  ],
+  "spotter_warnings": [],
+  "probes": [
+    {
+      "purpose": "reproduce the answer",
+      "query": "SELECT \"CC_NAME\" AS \"cc name\", SUM(\"CS_NET_PAID\") AS \"cs net paid\" FROM \"TPCDS_10TB\".\"TPCDS_SF10TCL\".\"CATALOG_SALES\" f INNER JOIN \"TPCDS_10TB\".\"TPCDS_SF10TCL\".\"CALL_CENTER\" d3 ON f.\"CS_CALL_CENTER_SK\" = d3.\"CC_CALL_CENTER_SK\" GROUP BY \"CC_NAME\"",
+      "rows": 27,
+      "truncated": false
+    },
+    {
+      "purpose": "denominator: filters named in the question",
+      "query": "[cs net paid]",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "answer filters, no grouping",
+      "query": "[cs net paid]",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "fact total without dimension joins",
+      "query": "[cs net paid]",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of i category",
+      "query": "[i category]",
+      "rows": 10,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc division name",
+      "query": "[cc division name]",
+      "rows": 6,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc street name",
+      "query": "[cc street name]",
+      "rows": 26,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc company name",
+      "query": "[cc company name]",
+      "rows": 6,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc name",
+      "query": "[cc name]",
+      "rows": 27,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of d day name",
+      "query": "[d day name]",
+      "rows": 7,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of d quarter name",
+      "query": "[d quarter name]",
+      "rows": 801,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc street type",
+      "query": "[cc street type]",
+      "rows": 13,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc class",
+      "query": "[cc class]",
+      "rows": 3,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of i product name",
+      "query": "[i product name]",
+      "rows": 3583,
+      "truncated": false
+    }
+  ],
+  "answer_columns": [
+    "cc name",
+    "cs net paid"
+  ],
+  "answer_rows": [
+    [
+      "California_2",
+      1215033203699.76
+    ],
+    [
+      "Mid Atlantic_4",
+      1214889964349.05
+    ],
+    [
+      "Mid Atlantic_1",
+      1214727437240.91
+    ],
+    [
+      "Hawaii/Alaska",
+      1214859327998.3
+    ],
+    [
+      "Pacific Northwest_1",
+      1214676032180.8
+    ],
+    [
+      "Hawaii/Alaska_2",
+      1214971654611.47
+    ],
+    [
+      "Mid Atlantic",
+      1214753503821.16
+    ],
+    [
+      "North Midwest_4",
+      1214579219621.9
+    ],
+    [
+      "NY Metro_4",
+      1215009363092.82
+    ],
+    [
+      "California_1",
+      1214814705962.03
+    ],
+    [
+      "Mid Atlantic_3",
+      1214814204714.03
+    ],
+    [
+      "NY Metro_3",
+      1214832157629.26
+    ],
+    [
+      "North Midwest_2",
+      1214905776196.8
+    ],
+    [
+      "California",
+      1214846908579.25
+    ],
+    [
+      "North Midwest",
+      1214758162661.39
+    ],
+    [
+      "North Midwest_3",
+      1214745331592.25
+    ],
+    [
+      "NY Metro",
+      1214664991014.24
+    ],
+    [
+      "Pacific Northwest",
+      1214805828650.48
+    ],
+    [
+      "Hawaii/Alaska_3",
+      1214720747212.82
+    ],
+    [
+      "Pacific Northwest_3",
+      1214834826623.87
+    ],
+    [
+      "Pacific Northwest_2",
+      1214696730059.65
+    ],
+    [
+      "Hawaii/Alaska_1",
+      1214677529989.83
+    ],
+    [
+      "NY Metro_1",
+      1214815178661.58
+    ],
+    [
+      "North Midwest_1",
+      1214808268849.61
+    ],
+    [
+      "Mid Atlantic_2",
+      1214848801941.09
+    ],
+    [
+      "California_3",
+      1214575335616.45
+    ],
+    [
+      "NY Metro_2",
+      1214600980727.38
+    ]
+  ],
+  "answer_row_count": 27,
+  "intent": "SCALAR_AGGREGATE",
+  "contract_check": "failed",
+  "contract_detail": "The question asks for a share, ratio, or average, but the query returned raw totals without computing one.",
+  "t_value": 32881948790179.56,
+  "g_value": 32799266173298.18,
+  "walkthrough": [
+    {
+      "title": "Reproduce the answer (G)",
+      "body": "Re-ran the agent's query on the engine and summed the returned 'cs net paid' rows: G = 32,799,266,173,298.18. The answer's own numbers, re-measured.",
+      "query": "SELECT \"CC_NAME\" AS \"cc name\", SUM(\"CS_NET_PAID\") AS \"cs net paid\" FROM \"TPCDS_10TB\".\"TPCDS_SF10TCL\".\"CATALOG_SALES\" f INNER JOIN \"TPCDS_10TB\".\"TPCDS_SF10TCL\".\"CALL_CENTER\" d3 ON f.\"CS_CALL_CENTER_SK\" = d3.\"CC_CALL_CENTER_SK\" GROUP BY \"CC_NAME\"",
+      "icon": "1"
+    },
+    {
+      "title": "Build your scope \u2014 the denominator S",
+      "body": "Kept only the filters you named (none \u2014 the whole population) and summed the same measure: S = 32,881,948,790,179.56. This is everything your question refers to.",
+      "query": "[cs net paid]",
+      "icon": "2"
+    },
+    {
+      "title": "Strip grouping & limits \u2014 filtered total T",
+      "body": "Applied all of the answer's filters but removed GROUP BY / ORDER BY / LIMIT: T = 32,881,948,790,179.56. If T is smaller than S, the agent narrowed the population on its own.",
+      "query": "[cs net paid]",
+      "icon": "3"
+    },
+    {
+      "title": "Semantic & intent checks",
+      "body": "NAMED_MEASURE_NOT_APPLIED: The question is about 'order', but the answer measured cs net paid. RATIO_NOT_COMPUTED: The question asks for a share, ratio, or average, but the query returned raw totals without computing one. MEASURE_NOT_IN_SCHEMA: 'region' (named in the question) isn't a measure or dimension in this model; the agent answered with cs net paid instead.",
+      "icon": "4"
+    },
+    {
+      "title": "Disclosure check",
+      "body": "Compared the agent's written text against every exclusion: 0.0% of the excluded value is never mentioned \u2014 silent.",
+      "icon": "5"
+    },
+    {
+      "title": "Verdict",
+      "body": "REFLECTED 0.0% \u00b7 EXCLUDED 0.0% \u00b7 INCONCLUSIVE 99.7%. Contract failed: The question asks for a share, ratio, or average, but the query returned raw totals without computing one.",
+      "icon": "6"
+    }
+  ],
+  "status": "ok",
+  "partitions": {
+    "VERIFIED": 0.0,
+    "OBSERVED": 0.0,
+    "EXCLUDED": 0.0,
+    "INCONCLUSIVE": 0.9974854709065761
+  },
+  "silent_excluded_share": 0,
+  "verdict": "Contract failed: The question asks for a share, ratio, or average, but the query returned raw totals without computing one.",
+  "steps": [
+    "Choosing data and columns",
+    "Interpreting the question. "
+  ],
+  "elapsed_s": 16.5,
+  "timed_out": false,
+  "iframe_url": "",
+  "extra_answers": 0
+}

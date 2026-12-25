@@ -120,7 +120,7 @@ details.wt-details summary:hover{color:var(--observed)}
 <body>
 <header>
   <h1>Coverage Lens</h1>
-  <span class="sub">How much of what you asked about is in Spotter's answer, and what it left out</span>
+  <span class="sub">How much of what you asked about is in the answer, and what it left out</span>
   <span id="mode" class="badge">…</span>
 </header>
 <nav><button class="on" data-tab="one">Ask</button><button data-tab="batch">Batch</button></nav>
@@ -256,7 +256,7 @@ function render(d){
     <details><summary>Probes run (${d.probes.length}) — every number above comes from these, no LLM involved</summary>
       <div class="scroll"><table>${d.probes.map(p=>`<tr><td>${esc(p.purpose)}</td><td><code style="font-family:var(--mono);font-size:12px">${esc(p.query)}</code></td><td class="num">${p.error?`<span class="err">${esc(p.error)}</span>`:p.rows+" rows"+(p.truncated?" (truncated)":"")}</td></tr>`).join("")}</table></div>
     </details>
-    <details><summary>Spotter's steps (${d.steps.length}) · ${d.elapsed_s}s</summary><pre>${esc(d.steps.join("\n"))}</pre></details>
+    <details><summary>Agent's reasoning steps (${d.steps.length}) · ${d.elapsed_s}s</summary><pre>${esc(d.steps.join("\n"))}</pre></details>
   </div>`;
 }
 

@@ -1,0 +1,224 @@
+{
+  "question": "What share of total sales do the top 5 categories represent?",
+  "answer_title": "Share of Total Sales by Top 5 Categories",
+  "answer_query": "SELECT d2.\"I_CATEGORY\" AS \"i category\", SUM(f.\"CS_SALES_PRICE\") AS \"cs sales price\" FROM \"TPCDS_10TB\".\"TPCDS_SF10TCL\".\"CATALOG_SALES\" f INNER JOIN \"TPCDS_10TB\".\"TPCDS_SF10TCL\".\"ITEM\" d2 ON f.\"CS_ITEM_SK\" = d2.\"I_ITEM_SK\" GROUP BY d2.\"I_CATEGORY\" ORDER BY \"cs sales price\" DESC LIMIT 5",
+  "narration": "The top 5 categories\u2014Sports, Music, Children, Shoes, and Electronics\u2014account for a combined total of $362.74 billion in catalog sales, with individual category revenues ranging from $72.27 billion to $72.81 billion. These figures represent the highest-performing segments when grouping total sales by item category and limiting the results to the top 5.",
+  "measure": "cs sales price",
+  "denominator_query": "[cs sales price]",
+  "denominator_value": 723463432141.74,
+  "requested_filters": [],
+  "unrequested_filters": [],
+  "slices": [
+    {
+      "partition": "INCONCLUSIVE",
+      "share": 0.5013959282884006,
+      "value": 362741619141.42004,
+      "cause": "RATIO_NOT_COMPUTED",
+      "detail": "Included in the answer, but a semantic check failed, so its value can't be trusted as shown.",
+      "in_payload": null,
+      "in_narration": null
+    },
+    {
+      "partition": "EXCLUDED",
+      "share": 0.4986040717115994,
+      "value": 360721813000.31995,
+      "cause": "TOP_N_CUTOFF",
+      "detail": "top 5 keeps only the leading groups.",
+      "in_payload": true,
+      "in_narration": true
+    }
+  ],
+  "checks": [
+    {
+      "check": "RATIO_NOT_COMPUTED",
+      "severity": "high",
+      "detail": "The question asks for a share, ratio, or average, but the query returned raw totals without computing one."
+    },
+    {
+      "check": "MEASURE_NOT_IN_SCHEMA",
+      "severity": "medium",
+      "detail": "'do' (named in the question) isn't a measure or dimension in this model; the agent answered with cs sales price instead."
+    },
+    {
+      "check": "NARRATION_NUMBER_MISMATCH",
+      "severity": "medium",
+      "detail": "The narration cites 1 figure(s) not present in the answer's numbers, e.g. 362,740,000,000."
+    }
+  ],
+  "spotter_warnings": [],
+  "probes": [
+    {
+      "purpose": "reproduce the answer",
+      "query": "SELECT d2.\"I_CATEGORY\" AS \"i category\", SUM(f.\"CS_SALES_PRICE\") AS \"cs sales price\" FROM \"TPCDS_10TB\".\"TPCDS_SF10TCL\".\"CATALOG_SALES\" f INNER JOIN \"TPCDS_10TB\".\"TPCDS_SF10TCL\".\"ITEM\" d2 ON f.\"CS_ITEM_SK\" = d2.\"I_ITEM_SK\" GROUP BY d2.\"I_CATEGORY\" ORDER BY \"cs sales price\" DESC LIMIT 5",
+      "rows": 5,
+      "truncated": false
+    },
+    {
+      "purpose": "denominator: filters named in the question",
+      "query": "[cs sales price]",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "answer filters, no grouping",
+      "query": "[cs sales price]",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "fact total without dimension joins",
+      "query": "[cs sales price]",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc company name",
+      "query": "[cc company name]",
+      "rows": 6,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of i category",
+      "query": "[i category]",
+      "rows": 10,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc name",
+      "query": "[cc name]",
+      "rows": 27,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc division name",
+      "query": "[cc division name]",
+      "rows": 6,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc street name",
+      "query": "[cc street name]",
+      "rows": 26,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of d day name",
+      "query": "[d day name]",
+      "rows": 7,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of d quarter name",
+      "query": "[d quarter name]",
+      "rows": 801,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc street type",
+      "query": "[cc street type]",
+      "rows": 13,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc class",
+      "query": "[cc class]",
+      "rows": 3,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of i product name",
+      "query": "[i product name]",
+      "rows": 3583,
+      "truncated": false
+    }
+  ],
+  "answer_columns": [
+    "i category",
+    "cs sales price"
+  ],
+  "answer_rows": [
+    [
+      "Sports",
+      72811065243.7
+    ],
+    [
+      "Music",
+      72668370294.21
+    ],
+    [
+      "Children",
+      72602569261.86
+    ],
+    [
+      "Shoes",
+      72393229876.16
+    ],
+    [
+      "Electronics",
+      72266384465.49
+    ]
+  ],
+  "answer_row_count": 5,
+  "intent": "SHARE_OF_TOTAL",
+  "contract_check": "failed",
+  "contract_detail": "The question asks for a share, ratio, or average, but the query returned raw totals without computing one.",
+  "t_value": 723463432141.74,
+  "g_value": 362741619141.42004,
+  "walkthrough": [
+    {
+      "title": "Reproduce the answer (G)",
+      "body": "Re-ran the agent's query on the engine and summed the returned 'cs sales price' rows: G = 362,741,619,141.42. The answer's own numbers, re-measured.",
+      "query": "SELECT d2.\"I_CATEGORY\" AS \"i category\", SUM(f.\"CS_SALES_PRICE\") AS \"cs sales price\" FROM \"TPCDS_10TB\".\"TPCDS_SF10TCL\".\"CATALOG_SALES\" f INNER JOIN \"TPCDS_10TB\".\"TPCDS_SF10TCL\".\"ITEM\" d2 ON f.\"CS_ITEM_SK\" = d2.\"I_ITEM_SK\" GROUP BY d2.\"I_CATEGORY\" ORDER BY \"cs sales price\" DESC LIMIT 5",
+      "icon": "1"
+    },
+    {
+      "title": "Build your scope \u2014 the denominator S",
+      "body": "Kept only the filters you named (none \u2014 the whole population) and summed the same measure: S = 723,463,432,141.74. This is everything your question refers to.",
+      "query": "[cs sales price]",
+      "icon": "2"
+    },
+    {
+      "title": "Strip grouping & limits \u2014 filtered total T",
+      "body": "Applied all of the answer's filters but removed GROUP BY / ORDER BY / LIMIT: T = 723,463,432,141.74. If T is smaller than S, the agent narrowed the population on its own.",
+      "query": "[cs sales price]",
+      "icon": "3"
+    },
+    {
+      "title": "Gap 2 \u2014 the answer's shape (T - G = 360,721,813,000.32)",
+      "body": "The returned rows sum to less than the filtered total. Classified as TOP_N_CUTOFF: top 5 keeps only the leading groups.",
+      "icon": "4"
+    },
+    {
+      "title": "Semantic & intent checks",
+      "body": "RATIO_NOT_COMPUTED: The question asks for a share, ratio, or average, but the query returned raw totals without computing one. MEASURE_NOT_IN_SCHEMA: 'do' (named in the question) isn't a measure or dimension in this model; the agent answered with cs sales price instead. NARRATION_NUMBER_MISMATCH: The narration cites 1 figure(s) not present in the answer's numbers, e.g. 362,740,000,000.",
+      "icon": "5"
+    },
+    {
+      "title": "Disclosure check",
+      "body": "Compared the agent's written text against every exclusion: 0.0% of the excluded value is never mentioned \u2014 silent.",
+      "icon": "6"
+    },
+    {
+      "title": "Verdict",
+      "body": "REFLECTED 0.0% \u00b7 EXCLUDED 49.9% \u00b7 INCONCLUSIVE 50.1%. Contract failed: The question asks for a share, ratio, or average, but the query returned raw totals without computing one.",
+      "icon": "7"
+    }
+  ],
+  "status": "ok",
+  "partitions": {
+    "VERIFIED": 0.0,
+    "OBSERVED": 0.0,
+    "EXCLUDED": 0.4986040717115994,
+    "INCONCLUSIVE": 0.5013959282884006
+  },
+  "silent_excluded_share": 0,
+  "verdict": "Contract failed: The question asks for a share, ratio, or average, but the query returned raw totals without computing one.",
+  "steps": [
+    "Choosing data and columns",
+    "Interpreting the question. "
+  ],
+  "elapsed_s": 16.9,
+  "timed_out": false,
+  "iframe_url": "",
+  "extra_answers": 0
+}

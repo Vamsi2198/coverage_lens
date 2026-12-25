@@ -27,11 +27,11 @@ TOOLS = [
     {
         "name": "ask_with_coverage",
         "description": (
-            "Ask ThoughtSpot Spotter an analytics question. Returns Spotter's answer plus a "
-            "coverage report: what share of the population the question asked about is reflected "
-            "in the answer, what was excluded and why, and which exclusions Spotter's own text "
-            "did not mention. When you relay the answer, include the coverage line and every "
-            "exclusion marked NOT MENTIONED."
+            "Ask the analytics agent a question. Returns the answer plus a coverage report: "
+            "what share of the population the question asked about is reflected in the answer, "
+            "what was excluded and why, and which exclusions the answer's own text did not "
+            "mention. When you relay the answer, include the coverage line and every exclusion "
+            "marked NOT MENTIONED."
         ),
         "inputSchema": {
             "type": "object",
@@ -44,7 +44,7 @@ TOOLS = [
     },
     {
         "name": "coverage_batch",
-        "description": "Run several questions through Spotter and summarise coverage and exclusion causes across them.",
+        "description": "Run several questions through the agent and summarise coverage and exclusion causes across them.",
         "inputSchema": {
             "type": "object",
             "properties": {"questions": {"type": "array", "items": {"type": "string"}}},
@@ -56,16 +56,16 @@ TOOLS = [
 
 def as_text(r):
     if not r.get("partitions"):
-        return f"Spotter returned no scorable answer ({r.get('status')}). {r.get('narration', '')}".strip()
+        return f"The agent returned no scorable answer ({r.get('status')}). {r.get('narration', '')}".strip()
     P = r["partitions"]
     inc = P["VERIFIED"] + P["OBSERVED"]
     lines = [
-        f"Spotter's answer: {r['narration']}",
+        f"Agent's answer: {r['narration']}",
         f"Search tokens: {r['answer_query']}",
         f"Verdict: {r.get('verdict', '')}",
         f"Coverage: {inc:.0%} of the asked-about population is reflected "
         f"(denominator {r['denominator_query']} = {r['denominator_value']:,.0f}). "
-        f"Excluded {P['EXCLUDED']:.0%}, of which {r['silent_excluded_share']:.0%} is not mentioned in Spotter's text. "
+        f"Excluded {P['EXCLUDED']:.0%}, of which {r['silent_excluded_share']:.0%} is not mentioned in the answer's text. "
         f"Inconclusive {P['INCONCLUSIVE']:.0%}.",
     ]
     for s in r["slices"]:

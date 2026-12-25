@@ -1,0 +1,178 @@
+{
+  "question": "How many orders had sales price above $100?",
+  "answer_title": "Orders with Sales Price Above $100",
+  "answer_query": "SELECT SUM(f.\"CS_SALES_PRICE\") AS \"cs sales price\" FROM \"TPCDS_10TB\".\"TPCDS_SF10TCL\".\"CATALOG_SALES\" f WHERE f.\"CS_SALES_PRICE\" > 100",
+  "narration": "Catalog sales with a price above $100 generated a total sales value of $308,870,540,266.47. This figure represents the sum of all individual transaction prices that exceeded the $100 threshold.",
+  "measure": "cs sales price",
+  "denominator_query": "[cs sales price] [cs sales price] > '100'",
+  "denominator_value": 308870540266.47,
+  "requested_filters": [
+    "[cs sales price] > '100'"
+  ],
+  "unrequested_filters": [],
+  "slices": [
+    {
+      "partition": "OBSERVED",
+      "share": 1.0,
+      "value": 308870540266.47,
+      "cause": "NO_ANCHOR",
+      "detail": "Measured by the query engine; no control total to reconcile against.",
+      "in_payload": null,
+      "in_narration": null
+    }
+  ],
+  "checks": [
+    {
+      "check": "MEASURE_NOT_IN_SCHEMA",
+      "severity": "medium",
+      "detail": "'above' (named in the question) isn't a measure or dimension in this model; the agent answered with cs sales price instead."
+    }
+  ],
+  "spotter_warnings": [],
+  "probes": [
+    {
+      "purpose": "reproduce the answer",
+      "query": "SELECT SUM(f.\"CS_SALES_PRICE\") AS \"cs sales price\" FROM \"TPCDS_10TB\".\"TPCDS_SF10TCL\".\"CATALOG_SALES\" f WHERE f.\"CS_SALES_PRICE\" > 100",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "denominator: filters named in the question",
+      "query": "[cs sales price] [cs sales price] > '100'",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "answer filters, no grouping",
+      "query": "[cs sales price] [cs sales price] > '100'",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of i category",
+      "query": "[i category]",
+      "rows": 10,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc division name",
+      "query": "[cc division name]",
+      "rows": 6,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc name",
+      "query": "[cc name]",
+      "rows": 27,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc street name",
+      "query": "[cc street name]",
+      "rows": 26,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc company name",
+      "query": "[cc company name]",
+      "rows": 6,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of d day name",
+      "query": "[d day name]",
+      "rows": 7,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of d quarter name",
+      "query": "[d quarter name]",
+      "rows": 801,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc class",
+      "query": "[cc class]",
+      "rows": 3,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc street type",
+      "query": "[cc street type]",
+      "rows": 13,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of i product name",
+      "query": "[i product name]",
+      "rows": 3583,
+      "truncated": false
+    }
+  ],
+  "answer_columns": [
+    "cs sales price"
+  ],
+  "answer_rows": [
+    [
+      308870540266.47
+    ]
+  ],
+  "answer_row_count": 1,
+  "intent": "SCALAR_AGGREGATE",
+  "contract_check": "ok",
+  "contract_detail": "",
+  "t_value": 308870540266.47,
+  "g_value": 308870540266.47,
+  "walkthrough": [
+    {
+      "title": "Reproduce the answer (G)",
+      "body": "Re-ran the agent's query on the engine and summed the returned 'cs sales price' rows: G = 308,870,540,266.47. The answer's own numbers, re-measured.",
+      "query": "SELECT SUM(f.\"CS_SALES_PRICE\") AS \"cs sales price\" FROM \"TPCDS_10TB\".\"TPCDS_SF10TCL\".\"CATALOG_SALES\" f WHERE f.\"CS_SALES_PRICE\" > 100",
+      "icon": "1"
+    },
+    {
+      "title": "Build your scope \u2014 the denominator S",
+      "body": "Kept only the filters you named ([cs sales price] > '100') and summed the same measure: S = 308,870,540,266.47. This is everything your question refers to.",
+      "query": "[cs sales price] [cs sales price] > '100'",
+      "icon": "2"
+    },
+    {
+      "title": "Strip grouping & limits \u2014 filtered total T",
+      "body": "Applied all of the answer's filters but removed GROUP BY / ORDER BY / LIMIT: T = 308,870,540,266.47. If T is smaller than S, the agent narrowed the population on its own.",
+      "query": "[cs sales price] [cs sales price] > '100'",
+      "icon": "3"
+    },
+    {
+      "title": "Semantic & intent checks",
+      "body": "MEASURE_NOT_IN_SCHEMA: 'above' (named in the question) isn't a measure or dimension in this model; the agent answered with cs sales price instead.",
+      "icon": "4"
+    },
+    {
+      "title": "Disclosure check",
+      "body": "Compared the agent's written text against every exclusion: 0.0% of the excluded value is never mentioned \u2014 silent.",
+      "icon": "5"
+    },
+    {
+      "title": "Verdict",
+      "body": "REFLECTED 100.0% \u00b7 EXCLUDED 0.0% \u00b7 INCONCLUSIVE 0.0%. Full coverage: everything you asked about is reflected in the answer.",
+      "icon": "6"
+    }
+  ],
+  "status": "ok",
+  "partitions": {
+    "VERIFIED": 0.0,
+    "OBSERVED": 1.0,
+    "EXCLUDED": 0.0,
+    "INCONCLUSIVE": 0.0
+  },
+  "silent_excluded_share": 0,
+  "verdict": "Full coverage: everything you asked about is reflected in the answer.",
+  "steps": [
+    "Choosing data and columns",
+    "Interpreting the question. "
+  ],
+  "elapsed_s": 14.0,
+  "timed_out": false,
+  "iframe_url": "",
+  "extra_answers": 0
+}

@@ -122,6 +122,9 @@ def build(fact_path, dim_path=None, join=None, ds_name=None):
         }
         dims = [c for c in dcols if cols.get(fk) and c != dk and dcols[c][0] == "text"]
     year = "year" if "year" in cols and cols["year"][0] == "int" else None
+    all_cols = sorted({c.replace("_", " ").lower()
+                       for tb in tables["tables"].values() for c in tb["columns"]})
+    date_cols = [c for c in all_cols if any(k in c.split() for k in ("year", "quarter", "month", "week"))]
     questions = []
     if year:
         questions.append(f"What was total {measures[0]} in 2025?")
@@ -136,6 +139,8 @@ def build(fact_path, dim_path=None, join=None, ds_name=None):
         "anchors": [],
         "treat_as_requested": [],
         "scope_columns": scope,
+        "date_columns": date_cols,
+        "columns": all_cols,
         "questions": questions,
         "tables": tables,
     }

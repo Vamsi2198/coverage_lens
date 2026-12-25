@@ -36,6 +36,20 @@ class TestIntent(unittest.TestCase):
         self.assertEqual(classify("What was total cs sales price?"), SCALAR_AGGREGATE)
         self.assertEqual(classify("What was revenue by region?"), SCALAR_AGGREGATE)
 
+    def test_compare_across_is_not_a_delta(self):
+        # "compare X across Y" is a cross-sectional breakdown, not a period delta
+        self.assertEqual(classify("Compare category sales across all channels"),
+                         SCALAR_AGGREGATE)
+
+    def test_compared_to_is_a_delta(self):
+        self.assertEqual(classify("How did sales in 2002 compare to 2001?"),
+                         DELTA_COMPARISON)
+
+    def test_typo_doubled_leading_letter_still_ranks(self):
+        self.assertEqual(classify("tTop 5 i category by cs sales price for 2001"),
+                         RANKED_SLICE)
+        self.assertEqual(classify("Which category is #1 in sales?"), RANKED_SLICE)
+
     def test_share_wins_over_compare(self):
         self.assertEqual(classify("Compare the share of sales across channels"),
                          SHARE_OF_TOTAL)

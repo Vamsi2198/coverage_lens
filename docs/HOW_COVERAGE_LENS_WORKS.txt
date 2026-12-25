@@ -90,11 +90,44 @@ OBSERVED/VERIFIED into INCONCLUSIVE:
 
   NAMED_MEASURE_NOT_APPLIED
     The question names a configured measure (e.g. "cs sales price"), but the
-    query summed a different column (e.g. "cs coupon amt").
+    query summed a different column (e.g. "cs coupon amt"). A word-level
+    backstop also fires when the question mentions a word that IS a configured
+    measure's content word ("sales" in "which category is #1 in sales") and
+    the answer's measure contains none of those words.
 
   MISSING_REQUESTED_GROUPING
-    The question says "by <col>" or "top/bottom N", but the query returned a
-    single ungrouped total.
+    The question says "by <col>" or "top/bottom N", or names a scope column as
+    its subject ("compare category sales across all channels"), but the query
+    returned a single ungrouped total.
+
+  RANK_LIMIT_NOT_APPLIED
+    The question asks for a top/bottom N, but the answer's query has no row
+    limit at all. Rank detection tolerates leading-letter typos ("tTop 5") and
+    ordinal asks ("#1").
+
+  MISSING_REQUESTED_FILTER
+    The question names a period (a literal year, or "last year"/"last quarter"
+    style) but the answer has no filter on any configured date column, so it
+    covers every period. Requires date_columns in the config.
+
+  RELATIVE_DATE_RESOLVED / RELATIVE_DATE_UNRESOLVED
+    Relative dates can't run as probe filters. "Last year" on a year column is
+    resolved against the data (max year - 1), the concrete value is disclosed
+    in the report, and the denominator is priced with it. Quarter/month/week
+    relatives have no year anchor -> RELATIVE_DATE_UNRESOLVED and coverage is
+    INCONCLUSIVE rather than silently zero.
+
+  MEASURE_NOT_IN_SCHEMA  (check only; does NOT change partitions)
+    The question names a subject ("margin", "feedback") that is no measure or
+    dimension in this model, so the agent necessarily substituted the closest
+    thing it has; the substitution is disclosed. Data values and known columns
+    (plurals included) are not flagged.
+
+  NARRATION_NUMBER_MISMATCH / NARRATION_CAUSAL  (check only)
+    Deterministic narration-vs-result probes: figures cited in the prose must
+    exist in the answer's own rows (billion/million scaling understood), and
+    causal explanations ("due to ...") are flagged as unverifiable from any
+    query.
 
   RATIO_NOT_COMPUTED
     The question asks for a share/percentage/average/ratio, but the SQL has no
@@ -110,11 +143,18 @@ OBSERVED/VERIFIED into INCONCLUSIVE:
     never actually computed. Demoted to INCONCLUSIVE; fails the intent contract.
 
   UNJOINED_BUCKET  (check only; does NOT change partitions)
-    When the scope touches dimensions, a fact-only probe (SUM of the measure with
-    no dimension join) is compared against S. If the fact total exceeds S by
-    more than 0.5%, those rows have NULL keys or unmatched joins and are hidden
-    from the denominator itself -> EXCLUDED leak that the INNER JOIN made
-    invisible. Reported as a medium-severity check.
+    When the scope touches dimensions (a grouping, or a filter on a non-measure
+    column), a fact-only probe (SUM of the measure with no dimension join) is
+    compared against S. If the fact total exceeds S by more than 0.5%, those
+    rows have NULL keys or unmatched joins and are hidden from the denominator
+    itself -> EXCLUDED leak that the INNER JOIN made invisible. With only
+    measure-column filters the same arithmetic would just restate the filter
+    complement, so the check stays silent. Medium severity.
+
+  NAMED_SCOPE values that are common English words ("a large table") are
+  ignored, and the T-vs-G gap books with either sign so bottom-N cuts on
+  negative measures (loss leaders) close to 100% instead of leaving an
+  unexplained residual.
 
   (If an anchor exists and matches S, G is VERIFIED; if no anchor is configured,
    a clean G is OBSERVED.)

@@ -31,6 +31,53 @@ from .rest import RestError
 TOL = 0.005  # 0.5% of the denominator
 CONTRACT_CHECKS = {"RATIO_NOT_COMPUTED", "DELTA_NOT_COMPUTED"}
 
+_REL_DATE_RE = re.compile(r"^(last|this|prior|previous|next)\s+(year|quarter|month|week)$", re.I)
+_YEAR_RE = re.compile(r"\b(?:19|20)\d\d\b")
+# scope-column values that are common English words: matching them as "named
+# scopes" produces false positives ("a LARGE table" is not a cc_class filter)
+_SCOPE_VALUE_STOP = {"large", "small", "big", "huge", "tiny", "new", "old", "high", "low",
+                     "all", "every", "each", "total", "full", "empty", "many", "few",
+                     "first", "last", "most", "least", "unsupported", "unknown"}
+# question words that name analytical FORM, not a metric/subject of the data
+_FORM_WORDS = {"share", "percentage", "percent", "proportion", "average", "total",
+               "value", "order", "orders", "number", "count", "many", "much", "row",
+               "rows", "table", "data", "sales", "revenue", "price",
+               "top", "bottom", "year", "quarter", "month", "week", "period", "date",
+               "day", "daily", "prior", "next", "this", "last", "compared",
+               "compare", "comparison", "versus", "growth", "change", "increase",
+               "decrease", "spike", "across", "every", "each", "all", "containing",
+               "give", "show", "summarize", "summarise", "classify", "explain", "why",
+               "who", "which", "what", "how", "were", "had", "did", "for", "with",
+               "alongside", "attributes", "attribute", "some", "zero", "leader",
+               "won", "item", "items", "catalog", "category", "categories",
+               "above", "below", "under", "over", "have", "has", "do", "does",
+               "are", "be", "been", "will", "would", "can", "could", "should",
+               "may", "might", "must", "than", "then", "into", "out", "about"}
+_CASUAL_RE = re.compile(r"\b(?:due to|because of|driven by|owing to|thanks to|as a result of)\b", re.I)
+_NUM_WORD_RE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(trillion|billion|million|thousand)?", re.I)
+_SCALE = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12}
+
+
+def _date_columns(config, known_cols=()):
+    """Columns that hold calendar periods — named in questions as '2001',
+    'last year', etc. Config wins; otherwise sniff names."""
+    cfg = [c for c in config.get("date_columns", []) if c]
+    if cfg:
+        return cfg
+    out = []
+    for c in known_cols:
+        n = c.lower().replace("_", " ")
+        if any(k in n.split() for k in ("year", "quarter", "month", "week")) or \
+                any(n.endswith(k) for k in (" year", " quarter", " month", " week")):
+            out.append(c)
+    return out
+
+
+def _is_date_col(column, date_cols):
+    n = (column or "").lower().replace("_", " ")
+    return any(n == d.lower().replace("_", " ") or n.endswith(" " + d.lower().replace("_", " "))
+               for d in date_cols)
+
 
 @dataclass
 class Slice:
@@ -87,7 +134,7 @@ class Report:
 
 
 STATUS_VERDICT = {
-    "no_answer_query": "No audit possible: Spotter returned no reproducible search tokens.",
+    "no_answer_query": "No audit possible: the agent returned no reproducible query.",
     "probe_failed": "Audit failed: the query engine could not run the reproduction probes.",
     "no_measure": "No denominator: the answer has no summable measure, so coverage cannot be computed.",
 }
@@ -108,7 +155,8 @@ def verdict_line(rep):
         line = f"Contract failed: {rep.contract_detail}"
     elif "FANOUT_SUSPECTED" in checks:
         line = "Untrusted: the grouped rows sum past the ungrouped total — a join is likely duplicating rows."
-    elif "NAMED_MEASURE_NOT_APPLIED" in checks or "MISSING_REQUESTED_GROUPING" in checks:
+    elif checks & {"NAMED_MEASURE_NOT_APPLIED", "MISSING_REQUESTED_GROUPING",
+                  "MISSING_REQUESTED_FILTER", "RANK_LIMIT_NOT_APPLIED"}:
         line = "Off target: the answer did not use the measure or breakdown your question asked for."
     elif "RATIO_NOT_COMPUTED" in checks:
         line = "Off target: you asked for a share/ratio, but the answer returned raw totals without computing it."
@@ -246,7 +294,7 @@ def assess(question, answer, narration, rest, config=None):
     if not answer.query:
         rep.status = "no_answer_query"
         rep.slices.append(Slice("INCONCLUSIVE", 1.0, 0.0, "NO_ANSWER_QUERY",
-                                "Spotter returned no search tokens to reproduce."))
+                                "The agent returned no query to reproduce."))
         return rep
     ds = answer.data_source_id or config.get("data_source_id")
     pr = Prober(rest, ds, rep.probes)
@@ -281,10 +329,68 @@ def assess(question, answer, narration, rest, config=None):
             have.add((t.column.lower(), t.value))
     req = [t for t in filters if tk.named_in_question(t, question) or t.text.lower() in overrides]
     unreq = [t for t in filters if t not in req]
-    rep.requested_filters = [t.text for t in req]
-    rep.unrequested_filters = [t.text for t in unreq]
     attrs = [t for t in toks if t.kind == "column" and t is not m_tok]
     top = next((t for t in toks if t.kind == "top"), None)
+
+    # Relative dates ("last year") can't run as probe filters; resolve them
+    # against the data (max year in the column) before any probe runs, and
+    # disclose the concrete value the scope was priced with.
+    date_cols = _date_columns(config)
+    distinct_cache = {}
+
+    def _distinct(col):
+        if col not in distinct_cache:
+            res = pr.run(f"resolve relative date: values of {col}", f"[{col}]")
+            distinct_cache[col] = [r[0] for r in res.rows if r and r[0] is not None]
+        return distinct_cache[col]
+
+    def _resolve(f):
+        """-> (probe_token, (source, resolved_value or None if unresolvable))"""
+        m = _REL_DATE_RE.match((f.value or "").strip())
+        if not m or not _is_date_col(f.column, date_cols):
+            return f, None
+        if m.group(2).lower() != "year":  # quarter/month/week need a year anchor
+            return f, (f.value.strip(), None)
+        nums = []
+        for v in _distinct(f.column):
+            try:
+                nums.append(int(float(str(v).strip())))
+            except (TypeError, ValueError):
+                continue
+        if not nums:
+            return f, (f.value.strip(), None)
+        mx = max(nums)
+        which = m.group(1).lower()
+        y = mx if which == "this" else (mx + 1 if which == "next" else mx - 1)
+        nt = tk.Token("filter", f"[{f.column}] = '{y}'", f.column, "=", str(y))
+        return nt, (f.value.strip(), y)
+
+    rel_notes, rel_unresolved = [], None
+    req_r, unreq_r = [], []
+    for f in req + unreq:
+        nf, note = _resolve(f)
+        (req_r if f in req else unreq_r).append(nf)
+        if note:
+            src, dst = note
+            if dst is None:
+                rel_unresolved = note
+            else:
+                rel_notes.append(f"'{src}' -> {dst}")
+    if rel_unresolved:
+        src, _ = rel_unresolved
+        rep.slices.append(Slice("INCONCLUSIVE", 1.0, 0.0, "RELATIVE_DATE_UNRESOLVED",
+                                f"The relative date '{src}' can't be resolved against the data "
+                                f"(it needs a year anchor), so coverage can't be priced."))
+        rep.requested_filters = [t.text for t in req_r]
+        rep.unrequested_filters = [t.text for t in unreq_r]
+        return rep
+    if rel_notes:
+        rep.checks.append({"check": "RELATIVE_DATE_RESOLVED", "severity": "low",
+                           "detail": "Relative date(s) in the question were resolved against the data: "
+                                     + "; ".join(rel_notes) + "."})
+    req, unreq = req_r, unreq_r
+    rep.requested_filters = [t.text for t in req]
+    rep.unrequested_filters = [t.text for t in unreq]
 
     def total(purpose, extra):
         q = tk.join([m_tok] + extra)
@@ -306,7 +412,9 @@ def assess(question, answer, narration, rest, config=None):
 
     if abs(S) < 1e-9:
         rep.slices.append(Slice("INCONCLUSIVE", 1.0, 0.0, "ZERO_DENOMINATOR",
-                                "The scoped population sums to zero."))
+                                f"The scoped population sums to zero — the requested filters "
+                                f"({', '.join(t.text for t in req) or 'none'}) matched no rows. "
+                                f"A date or value likely didn't resolve as intended."))
         return rep
     share = lambda v: v / S
 
@@ -326,21 +434,65 @@ def assess(question, answer, narration, rest, config=None):
         rep.checks.append({"check": "NAMED_MEASURE_NOT_APPLIED", "severity": "high",
                            "detail": f"The question asks for {names}, but the answer measured {m_tok.column}."})
         demote = "NAMED_MEASURE_NOT_APPLIED"
-    wants_rank = bool(re.search(r"\b(top|bottom)\s+\d+\b", question, re.I))
-    wants_group = bool(re.search(r"\bby\s+[a-z]", question, re.I))
-    if not attrs and (wants_rank or wants_group):
-        missing = "ranking and grouping" if (wants_rank and wants_group) else ("ranking" if wants_rank else "grouping")
-        rep.checks.append({"check": "MISSING_REQUESTED_GROUPING", "severity": "high",
-                           "detail": f"The question asks for a {missing}, but the answer returned a single ungrouped total."})
+    # Word-level backstop: the question mentions a word that IS a configured
+    # measure's content word ("sales" in "which category is #1 in sales"), but
+    # the answer's measure contains none of those words (it measured coupon amt).
+    ans_words = set(tk._norm_words(m_tok.column))
+    qn = tk.squash(question).lower()
+    q_word_set = set(tk._norm_words(qn))
+    stem_hits = set()
+    for cm in config.get("measures", []):
+        words = tk._norm_words(cm)
+        if words and len(words[0]) <= 3:
+            words = words[1:]  # drop the table prefix: "cs sales price" -> sales price
+        stem_hits |= {w for w in words if w in q_word_set}
+    if stem_hits and not any(w in ans_words for w in stem_hits) \
+            and not any(c["check"] == "NAMED_MEASURE_NOT_APPLIED" for c in rep.checks):
+        rep.checks.append({"check": "NAMED_MEASURE_NOT_APPLIED", "severity": "high",
+                           "detail": f"The question is about '{sorted(stem_hits)[0]}', but the answer "
+                                     f"measured {m_tok.column}."})
+        demote = demote or "NAMED_MEASURE_NOT_APPLIED"
+    wants_rank = bool(re.search(r"\b(?:top|bottom)\s+\d+\b|#\s*\d+\b", qn, re.I))
+    wants_group = bool(re.search(r"\bby\s+[a-z]", qn))
+    # a dimension named as the subject ("compare category sales…") implies a
+    # grouping even when the question never says "by"
+    mentioned_dims = [c for c in config.get("scope_columns", [])
+                      if set(tk._norm_words(c)) and set(tk._norm_words(c)) <= q_word_set]
+    if not attrs and (wants_rank or wants_group or mentioned_dims):
+        if mentioned_dims and not (wants_rank or wants_group):
+            detail = (f"The question is about {', '.join(mentioned_dims)}, but the answer "
+                      f"returned a single ungrouped total.")
+        else:
+            missing = "ranking and grouping" if (wants_rank and wants_group) else (
+                "ranking" if wants_rank else "grouping")
+            detail = f"The question asks for a {missing}, but the answer returned a single ungrouped total."
+        rep.checks.append({"check": "MISSING_REQUESTED_GROUPING", "severity": "high", "detail": detail})
         demote = demote or "MISSING_REQUESTED_GROUPING"
+    if wants_rank and not top:
+        rep.checks.append({"check": "RANK_LIMIT_NOT_APPLIED", "severity": "high",
+                           "detail": "The question asks for a top/bottom N, but the answer's query has no row limit."})
+        demote = demote or "RANK_LIMIT_NOT_APPLIED"
+    named_period = bool(_YEAR_RE.search(qn)) or bool(
+        re.search(r"\b(?:last|this|prior|previous|next)\s+(?:year|quarter|month|week)\b", qn))
+    if date_cols and named_period and not any(_is_date_col(f.column, date_cols) for f in filters):
+        rep.checks.append({"check": "MISSING_REQUESTED_FILTER", "severity": "high",
+                           "detail": "The question names a period, but the answer has no filter on any "
+                                     "date column — it covers every period."})
+        demote = demote or "MISSING_REQUESTED_FILTER"
     wants_ratio = rep.intent == it.SHARE_OF_TOTAL or bool(
-        re.search(r"\b(ratio|average)\b", question, re.I))
+        re.search(r"\b(ratio|average)\b", qn, re.I))
     q_sql = (answer.query or "").upper()
     computed_ratio = bool(re.search(r"\bAVG\s*\(|RATIO_TO_REPORT|PERCENT_RANK|CUME_DIST|/", q_sql))
     if wants_ratio and not computed_ratio:
         rep.checks.append({"check": "RATIO_NOT_COMPUTED", "severity": "high",
-                           "detail": "The question asks for a share/percentage, but the query returned raw totals without computing one."})
+                           "detail": "The question asks for a share, ratio, or average, but the query "
+                                     "returned raw totals without computing one."})
         demote = demote or "RATIO_NOT_COMPUTED"
+    if re.search(r"\bhow many\b", qn) and not re.search(r"\bCOUNT\s*\(", q_sql) \
+            and not any(k in m_tok.column for k in ("count", "number", "qty", "quantity")):
+        rep.checks.append({"check": "HOW_MANY_NOT_COUNTED", "severity": "medium",
+                           "detail": f"The question asks how many, but the answer summed {m_tok.column} "
+                                     f"instead of counting."})
     if rep.intent == it.DELTA_COMPARISON:
         distinct_periods = set()
         for f in filters:
@@ -360,7 +512,13 @@ def assess(question, answer, narration, rest, config=None):
             demote = demote or "DELTA_NOT_COMPUTED"
     # Unjoined / NULL-key bucket: rows that fail the dimension join vanish from
     # S itself when the scope touches dimensions; measure them so the leak shows.
-    if attrs or req or unreq:
+    # Ambiguous when a dimension-column filter is present — F minus the scoped
+    # total then mixes the filter's complement with any real join leak — and
+    # meaningless with only measure-column filters (pure complement). Run only
+    # when the comparison can be read cleanly.
+    measure_names = {m.lower() for m in config.get("measures", [])}
+    dim_filtered = any(f.column.lower() not in measure_names for f in req + unreq)
+    if (attrs or req or unreq) and not dim_filtered:
         try:
             F, _ = total("fact total without dimension joins", [])
             bucket = max(F - S, 0.0)
@@ -420,7 +578,9 @@ def assess(question, answer, narration, rest, config=None):
             continue
         vals = {str(r[0]) for r in res.rows if r and r[0] not in (None, "")}
         all_scope_vals |= {" ".join(tk._norm_words(v)) for v in vals}
-        named = [v for v in vals if (" " + " ".join(tk._norm_words(v)) + " ") in q_words]
+        named = [v for v in vals
+                 if " ".join(tk._norm_words(v)) not in _SCOPE_VALUE_STOP
+                 and (" " + " ".join(tk._norm_words(v)) + " ") in q_words]
         if named:
             rep.checks.append({"check": "NAMED_SCOPE_NOT_APPLIED", "severity": "high",
                                "detail": f"The question names {scol} '{named[0]}' but the answer has no {scol} filter, "
@@ -439,6 +599,57 @@ def assess(question, answer, narration, rest, config=None):
     if answer.ambiguous_phrases:
         rep.checks.append({"check": "AMBIGUOUS_PHRASES", "severity": "medium",
                            "detail": ", ".join(map(str, answer.ambiguous_phrases))})
+    # Subject the schema doesn't have: the question names a thing ("margin",
+    # "feedback") that is no measure or dimension here, so the agent necessarily
+    # answered with a substitute and the substitution should be disclosed.
+    known_words = set()
+    for src in (config.get("measures", []), config.get("scope_columns", []),
+                config.get("columns", []), date_cols):
+        for c in src:
+            known_words |= set(tk._norm_words(c))
+    filter_vals = {" ".join(tk._norm_words(f.value)) for f in filters}
+
+    def _singular(w):
+        if w.endswith("ies") and len(w) > 3:
+            return w[:-3] + "y"
+        return w[:-1] if w.endswith("s") and len(w) > 3 else w
+
+    missing_subject = []
+    for w in sorted(q_word_set):
+        if len(w) < 2 or w.isdigit() or w in _FORM_WORDS or w in known_words or w in filter_vals:
+            continue
+        if w in all_scope_vals or _singular(w) in all_scope_vals or _singular(w) in known_words:
+            continue  # a data value or a plural of a known column, not a missing subject
+        missing_subject.append(w)
+    if missing_subject:
+        rep.checks.append({"check": "MEASURE_NOT_IN_SCHEMA", "severity": "medium",
+                           "detail": f"'{missing_subject[0]}' (named in the question) isn't a measure or "
+                                     f"dimension in this model; the agent answered with {m_tok.column} instead."})
+    # Narration vs. result: figures cited in the prose must exist in the answer's
+    # own numbers (or the totals derived from them), and causal explanations are
+    # unverifiable from any query. Magnitudes compare — signs in prose vary.
+    row_nums = [float(v) for r in A.rows for v in r
+                if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    row_nums += [G, T, S]
+    unmatched = []
+    for m in _NUM_WORD_RE.finditer(narration or ""):
+        try:
+            n = float(m.group(1).replace(",", ""))
+        except ValueError:
+            continue
+        if m.group(2):
+            n *= _SCALE[m.group(2).lower()]
+        if n < 1000 or 1900 <= n <= 2100:
+            continue  # counts and years aren't ledger figures
+        if not any(abs(abs(n) - abs(rv)) <= max(abs(rv) * 0.01, 1.0) for rv in row_nums):
+            unmatched.append(n)
+    if unmatched:
+        rep.checks.append({"check": "NARRATION_NUMBER_MISMATCH", "severity": "medium",
+                           "detail": f"The narration cites {len(unmatched)} figure(s) not present in the "
+                                     f"answer's numbers, e.g. {unmatched[0]:,.0f}."})
+    if _CASUAL_RE.search(narration or ""):
+        rep.checks.append({"check": "NARRATION_CAUSAL", "severity": "low",
+                           "detail": "The narration gives a causal explanation the query result cannot verify."})
 
     # ---- included -------------------------------------------------------
     included = min(G, T) if demote == "FANOUT_SUSPECTED" else G
@@ -473,13 +684,17 @@ def assess(question, answer, narration, rest, config=None):
             u_parts_info.append((f.text, share(v), v))
             rep.slices.append(Slice(
                 "EXCLUDED", share(v), v, "UNREQUESTED_FILTER",
-                f"Spotter applied {f.text}; the question didn't name it.",
+                f"The agent applied {f.text}; the question didn't name it.",
                 in_payload=True, in_narration=_mentions(narration, f.value)))
 
     # ---- gap between filtered total and what the answer shows -----------
+    # D = T - G is a set identity (the kept vs. the cut), so it books with
+    # either sign: bottom-N on a negative measure has G > T, and the excluded
+    # complement must still be accounted for.
     d_info = None
     D = T - G
-    if D > TOL * abs(S):
+    fanout_explains = G > T + TOL * abs(S) and not (T < 0 and G <= 0)
+    if abs(D) > TOL * abs(S) and not fanout_explains:
         if A.truncated:
             cause, det = "ROW_LIMIT", f"Answer returned {len(A.rows)} rows; more exist."
             payload = bool(answer.warnings)
@@ -496,7 +711,7 @@ def assess(question, answer, narration, rest, config=None):
         else:
             cause, det, payload, narr = "UNEXPLAINED_GAP", "Gap between filtered total and answer.", False, False
         part = "EXCLUDED" if cause != "UNEXPLAINED_GAP" else "INCONCLUSIVE"
-        if cause == "TOP_N_CUTOFF" and "top" in question.lower():
+        if cause == "TOP_N_CUTOFF" and ("top" in qn or "bottom" in qn):
             narr = True  # the user asked for a cutoff; that's scope, not a silent drop
         d_info = (cause, D, det)
         rep.slices.append(Slice(part, share(D), D, cause, det, in_payload=payload, in_narration=narr))

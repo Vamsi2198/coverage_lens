@@ -24,7 +24,7 @@ class Settings:
         self.api_version = e.get("TS_MCP_API_VERSION", "2026-05-01")
         self.raw = e.get("TS_MCP_RAW", "1") == "1"
         self.data_source_id = e.get("TS_DATA_SOURCE_ID", "")
-        self.timeout = int(e.get("LENS_HTTP_TIMEOUT", "180"))
+        self.timeout = int(e.get("LENS_HTTP_TIMEOUT", "600"))
         cfg_path = e.get("LENS_CONFIG", "")
         self.config = {}
         if cfg_path and os.path.exists(cfg_path):
