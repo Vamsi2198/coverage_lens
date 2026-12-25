@@ -1,76 +1,76 @@
 {
   "question": "Which category is #1 in sales?",
-  "answer_title": "Top Category in Sales",
-  "answer_query": "SELECT d2.\"I_CATEGORY\" AS \"i category\", SUM(f.\"CS_SALES_PRICE\") AS \"cs sales price\" FROM TPCDS_10TB.TPCDS_SF10TCL.\"CATALOG_SALES\" f INNER JOIN TPCDS_10TB.TPCDS_SF10TCL.\"ITEM\" d2 ON f.\"CS_ITEM_SK\" = d2.\"I_ITEM_SK\" GROUP BY d2.\"I_CATEGORY\" ORDER BY SUM(f.\"CS_SALES_PRICE\") DESC LIMIT 1",
-  "narration": "Sports is the #1 category in catalog sales, generating $72,811,065,243.70 in total revenue. This ranking was determined by grouping the sales data by item category and sorting the results in descending order to return the top-performing segment.",
-  "measure": "cs sales price",
-  "denominator_query": "[cs sales price]",
-  "denominator_value": 723463432141.74,
+  "answer_title": "Total cs coupon amt",
+  "answer_query": "[cs coupon amt] [d year] = '1999'",
+  "narration": "The total is 724,986,392,087.",
+  "measure": "cs coupon amt",
+  "denominator_query": "[cs coupon amt]",
+  "denominator_value": 3654098796515.05,
   "requested_filters": [],
-  "unrequested_filters": [],
+  "unrequested_filters": [
+    "[d year] = '1999'"
+  ],
   "slices": [
     {
-      "partition": "OBSERVED",
-      "share": 0.10064235731742548,
-      "value": 72811065243.7,
-      "cause": "NO_ANCHOR",
-      "detail": "Measured by the query engine; no control total to reconcile against.",
+      "partition": "INCONCLUSIVE",
+      "share": 0.19840360987995637,
+      "value": 724986392086.59,
+      "cause": "NAMED_MEASURE_NOT_APPLIED",
+      "detail": "Included in the answer, but a semantic check failed, so its value can't be trusted as shown.",
       "in_payload": null,
       "in_narration": null
     },
     {
       "partition": "EXCLUDED",
-      "share": 0.8993576426825746,
-      "value": 650652366898.04,
-      "cause": "TOP_N_CUTOFF",
-      "detail": "top 1 keeps only the leading groups.",
+      "share": 0.8015963901200437,
+      "value": 2929112404428.46,
+      "cause": "UNREQUESTED_FILTER",
+      "detail": "The agent applied [d year] = '1999'; the question didn't name it.",
       "in_payload": true,
-      "in_narration": true
+      "in_narration": false
     }
   ],
-  "checks": [],
+  "checks": [
+    {
+      "check": "NAMED_MEASURE_NOT_APPLIED",
+      "severity": "high",
+      "detail": "The question is about 'sales', but the answer measured cs coupon amt."
+    },
+    {
+      "check": "MISSING_REQUESTED_GROUPING",
+      "severity": "high",
+      "detail": "The question asks for a ranking, but the answer returned a single ungrouped total."
+    },
+    {
+      "check": "RANK_LIMIT_NOT_APPLIED",
+      "severity": "high",
+      "detail": "The question asks for a top/bottom N, but the answer's query has no row limit."
+    }
+  ],
   "spotter_warnings": [],
   "probes": [
     {
       "purpose": "reproduce the answer",
-      "query": "SELECT d2.\"I_CATEGORY\" AS \"i category\", SUM(f.\"CS_SALES_PRICE\") AS \"cs sales price\" FROM TPCDS_10TB.TPCDS_SF10TCL.\"CATALOG_SALES\" f INNER JOIN TPCDS_10TB.TPCDS_SF10TCL.\"ITEM\" d2 ON f.\"CS_ITEM_SK\" = d2.\"I_ITEM_SK\" GROUP BY d2.\"I_CATEGORY\" ORDER BY SUM(f.\"CS_SALES_PRICE\") DESC LIMIT 1",
+      "query": "[cs coupon amt] [d year] = '1999'",
       "rows": 1,
       "truncated": false
     },
     {
       "purpose": "denominator: filters named in the question",
-      "query": "[cs sales price]",
+      "query": "[cs coupon amt]",
+      "rows": 1,
+      "truncated": false
+    },
+    {
+      "purpose": "isolate unrequested filter [d year] = '1999'",
+      "query": "[cs coupon amt] [d year] = '1999'",
       "rows": 1,
       "truncated": false
     },
     {
       "purpose": "answer filters, no grouping",
-      "query": "[cs sales price]",
+      "query": "[cs coupon amt] [d year] = '1999'",
       "rows": 1,
-      "truncated": false
-    },
-    {
-      "purpose": "fact total without dimension joins",
-      "query": "[cs sales price]",
-      "rows": 1,
-      "truncated": false
-    },
-    {
-      "purpose": "scope check: values of cc name",
-      "query": "[cc name]",
-      "rows": 27,
-      "truncated": false
-    },
-    {
-      "purpose": "scope check: values of i category",
-      "query": "[i category]",
-      "rows": 10,
-      "truncated": false
-    },
-    {
-      "purpose": "scope check: values of cc division name",
-      "query": "[cc division name]",
-      "rows": 6,
       "truncated": false
     },
     {
@@ -80,9 +80,27 @@
       "truncated": false
     },
     {
+      "purpose": "scope check: values of cc division name",
+      "query": "[cc division name]",
+      "rows": 6,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of i category",
+      "query": "[i category]",
+      "rows": 10,
+      "truncated": false
+    },
+    {
       "purpose": "scope check: values of cc street name",
       "query": "[cc street name]",
       "rows": 26,
+      "truncated": false
+    },
+    {
+      "purpose": "scope check: values of cc name",
+      "query": "[cc name]",
+      "rows": 27,
       "truncated": false
     },
     {
@@ -92,9 +110,9 @@
       "truncated": false
     },
     {
-      "purpose": "scope check: values of d quarter name",
-      "query": "[d quarter name]",
-      "rows": 801,
+      "purpose": "scope check: values of cc class",
+      "query": "[cc class]",
+      "rows": 3,
       "truncated": false
     },
     {
@@ -104,9 +122,9 @@
       "truncated": false
     },
     {
-      "purpose": "scope check: values of cc class",
-      "query": "[cc class]",
-      "rows": 3,
+      "purpose": "scope check: values of d quarter name",
+      "query": "[d quarter name]",
+      "rows": 801,
       "truncated": false
     },
     {
@@ -117,70 +135,73 @@
     }
   ],
   "answer_columns": [
-    "i category",
-    "cs sales price"
+    "total cs coupon amt"
   ],
   "answer_rows": [
     [
-      "Sports",
-      72811065243.7
+      724986392086.59
     ]
   ],
   "answer_row_count": 1,
   "intent": "RANKED_SLICE",
   "contract_check": "ok",
   "contract_detail": "",
-  "t_value": 723463432141.74,
-  "g_value": 72811065243.7,
+  "t_value": 724986392086.59,
+  "g_value": 724986392086.59,
   "walkthrough": [
     {
       "title": "Reproduce the answer (G)",
-      "body": "Re-ran the agent's query on the engine and summed the returned 'cs sales price' rows: G = 72,811,065,243.70. The answer's own numbers, re-measured.",
-      "query": "SELECT d2.\"I_CATEGORY\" AS \"i category\", SUM(f.\"CS_SALES_PRICE\") AS \"cs sales price\" FROM TPCDS_10TB.TPCDS_SF10TCL.\"CATALOG_SALES\" f INNER JOIN TPCDS_10TB.TPCDS_SF10TCL.\"ITEM\" d2 ON f.\"CS_ITEM_SK\" = d2.\"I_ITEM_SK\" GROUP BY d2.\"I_CATEGORY\" ORDER BY SUM(f.\"CS_SALES_PRICE\") DESC LIMIT 1",
+      "body": "Re-ran the agent's query on the engine and summed the returned 'total cs coupon amt' rows: G = 724,986,392,086.59. The answer's own numbers, re-measured.",
+      "query": "[cs coupon amt] [d year] = '1999'",
       "icon": "1"
     },
     {
       "title": "Build your scope \u2014 the denominator S",
-      "body": "Kept only the filters you named (none \u2014 the whole population) and summed the same measure: S = 723,463,432,141.74. This is everything your question refers to.",
-      "query": "[cs sales price]",
+      "body": "Kept only the filters you named (none \u2014 the whole population) and summed the same measure: S = 3,654,098,796,515.05. This is everything your question refers to.",
+      "query": "[cs coupon amt]",
       "icon": "2"
     },
     {
       "title": "Strip grouping & limits \u2014 filtered total T",
-      "body": "Applied all of the answer's filters but removed GROUP BY / ORDER BY / LIMIT: T = 723,463,432,141.74. If T is smaller than S, the agent narrowed the population on its own.",
-      "query": "[cs sales price]",
+      "body": "Applied all of the answer's filters but removed GROUP BY / ORDER BY / LIMIT: T = 724,986,392,086.59. If T is smaller than S, the agent narrowed the population on its own.",
+      "query": "[cs coupon amt] [d year] = '1999'",
       "icon": "3"
     },
     {
-      "title": "Gap 2 \u2014 the answer's shape (T - G = 650,652,366,898.04)",
-      "body": "The returned rows sum to less than the filtered total. Classified as TOP_N_CUTOFF: top 1 keeps only the leading groups.",
+      "title": "Gap 1 \u2014 filters you didn't name (S - T = 2,929,112,404,428.46)",
+      "body": "The answer applied filters the question never named. Isolating each one: '[d year] = '1999'' removed 80.2%. This value is booked as EXCLUDED (UNREQUESTED_FILTER).",
       "icon": "4"
     },
     {
-      "title": "Disclosure check",
-      "body": "Compared the agent's written text against every exclusion: 0.0% of the excluded value is never mentioned \u2014 silent.",
+      "title": "Semantic & intent checks",
+      "body": "NAMED_MEASURE_NOT_APPLIED: The question is about 'sales', but the answer measured cs coupon amt. MISSING_REQUESTED_GROUPING: The question asks for a ranking, but the answer returned a single ungrouped total. RANK_LIMIT_NOT_APPLIED: The question asks for a top/bottom N, but the answer's query has no row limit.",
       "icon": "5"
     },
     {
-      "title": "Verdict",
-      "body": "REFLECTED 10.1% \u00b7 EXCLUDED 89.9% \u00b7 INCONCLUSIVE 0.0%. Top-N cutoff: the answer includes 10% of what you asked about; the remaining 90% was cut by the requested row limit (and disclosed).",
+      "title": "Disclosure check",
+      "body": "Compared the agent's written text against every exclusion: 80.2% of the excluded value is never mentioned \u2014 silent.",
       "icon": "6"
+    },
+    {
+      "title": "Verdict",
+      "body": "REFLECTED 0.0% \u00b7 EXCLUDED 80.2% \u00b7 INCONCLUSIVE 19.8%. Off target: the answer did not use the measure or breakdown your question asked for.",
+      "icon": "7"
     }
   ],
   "status": "ok",
   "partitions": {
     "VERIFIED": 0.0,
-    "OBSERVED": 0.10064235731742548,
-    "EXCLUDED": 0.8993576426825746,
-    "INCONCLUSIVE": 0.0
+    "OBSERVED": 0.0,
+    "EXCLUDED": 0.8015963901200437,
+    "INCONCLUSIVE": 0.19840360987995637
   },
-  "silent_excluded_share": 0,
-  "verdict": "Top-N cutoff: the answer includes 10% of what you asked about; the remaining 90% was cut by the requested row limit (and disclosed).",
+  "silent_excluded_share": 0.8015963901200437,
+  "verdict": "Off target: the answer did not use the measure or breakdown your question asked for.",
   "steps": [
     "Choosing data and columns",
     "Interpreting the question. "
   ],
-  "elapsed_s": 48.3,
+  "elapsed_s": 91.7,
   "timed_out": false,
   "iframe_url": "",
   "extra_answers": 0

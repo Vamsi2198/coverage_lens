@@ -398,13 +398,34 @@ def assess(question, answer, narration, rest, config=None):
         col = next((c for c in res.numeric_columns() if m_tok.column.lower() in c.lower()), None)
         return (res.total(col) if col else 0.0), q
 
-    try:
-        S, s_query = total("denominator: filters named in the question", req)
-        T, t_query = total("answer filters, no grouping", req + unreq)
-    except RestError as e:
+    # Every probe below is independent — run them concurrently. On a warehouse
+    # backend the audit wall-time becomes one scan wave instead of the sum of
+    # sequential scans (S, T, fact total, one per unrequested filter).
+    measure_names = {m.lower() for m in config.get("measures", [])}
+    dim_filtered = any(f.column.lower() not in measure_names for f in req + unreq)
+    want_unjoined = bool(attrs or req or unreq) and not dim_filtered
+    plan = [("S", "denominator: filters named in the question", req),
+            ("T", "answer filters, no grouping", req + unreq)]
+    if want_unjoined:
+        plan.append(("F", "fact total without dimension joins", []))
+    for f in unreq:
+        plan.append((f.text, f"isolate unrequested filter {f.text}", req + [f]))
+
+    results, errors = {}, {}
+    with ThreadPoolExecutor(max_workers=min(8, len(plan))) as ex:
+        futs = {name: ex.submit(total, purpose, extra) for name, purpose, extra in plan}
+        for name, fut in futs.items():
+            try:
+                results[name] = fut.result()
+            except RestError as e:
+                errors[name] = e
+    if "S" in errors or "T" in errors:
         rep.status = "probe_failed"
-        rep.slices.append(Slice("INCONCLUSIVE", 1.0, 0.0, "PROBE_FAILED", str(e)))
+        rep.slices.append(Slice("INCONCLUSIVE", 1.0, 0.0, "PROBE_FAILED",
+                                str(errors.get("S") or errors.get("T"))))
         return rep
+    S, s_query = results["S"]
+    T, t_query = results["T"]
     rep.denominator_query, rep.denominator_value = s_query, S
     rep.t_value = T
     G = A.total(m_col)
@@ -516,19 +537,17 @@ def assess(question, answer, narration, rest, config=None):
     # total then mixes the filter's complement with any real join leak — and
     # meaningless with only measure-column filters (pure complement). Run only
     # when the comparison can be read cleanly.
-    measure_names = {m.lower() for m in config.get("measures", [])}
-    dim_filtered = any(f.column.lower() not in measure_names for f in req + unreq)
-    if (attrs or req or unreq) and not dim_filtered:
-        try:
-            F, _ = total("fact total without dimension joins", [])
+    if want_unjoined:
+        if "F" in errors:
+            rep.checks.append({"check": "UNJOINED_CHECK_FAILED", "severity": "low", "detail": "fact-only probe failed"})
+        else:
+            F, _ = results["F"]
             bucket = max(F - S, 0.0)
             if bucket > TOL * max(abs(F), 1.0):
                 rep.checks.append({"check": "UNJOINED_BUCKET", "severity": "medium",
                                    "detail": f"{bucket:,.0f} of fact total has NULL keys or unmatched joins to the "
                                              f"requested dimensions and is hidden from the denominator.",
                                    "in_narration": _mentions(narration, "null", "missing", "unknown", "unassigned")})
-        except RestError:
-            rep.checks.append({"check": "UNJOINED_CHECK_FAILED", "severity": "low", "detail": "fact-only probe failed"})
     for check in rep.checks:
         if check["check"] in CONTRACT_CHECKS:
             rep.contract_check = "failed"
@@ -570,10 +589,10 @@ def assess(question, answer, narration, rest, config=None):
 
     if scope_cols:
         workers = min(5, len(scope_cols))
-        results = list(ThreadPoolExecutor(max_workers=workers).map(_probe, scope_cols))
+        scope_results = list(ThreadPoolExecutor(max_workers=workers).map(_probe, scope_cols))
     else:
-        results = []
-    for scol, res, err in results:
+        scope_results = []
+    for scol, res, err in scope_results:
         if err:
             continue
         vals = {str(r[0]) for r in res.rows if r and r[0] not in (None, "")}
@@ -674,7 +693,10 @@ def assess(question, answer, narration, rest, config=None):
     if abs(U) > TOL * abs(S) and unreq:
         parts = []
         for f in unreq:
-            v, _ = total(f"isolate unrequested filter {f.text}", req + [f])
+            if f.text in errors:
+                parts.append((f, 0.0))  # isolation probe failed: other filters split the gap
+                continue
+            v, _ = results[f.text]
             parts.append((f, max(S - v, 0.0)))
         tot = sum(p for _, p in parts) or 1.0
         for f, p in parts:

@@ -22,8 +22,35 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import urllib.request
+
+# Wall-clock budget per LLM call. A throttled or trickling API must not hold
+# the user hostage — past the budget the deterministic planner/template takes
+# over. Healthy calls take seconds, so this only fires under degradation.
+LLM_BUDGET = float(os.environ.get("LENS_LLM_BUDGET", "45"))
+
+
+def _bounded(fn, budget, what):
+    """Run fn on a daemon thread; its result, an raised exception, or None on
+    budget exhaustion."""
+    box = {}
+
+    def run():
+        try:
+            box["r"] = fn()
+        except Exception as e:  # surfaced to the caller, same as a direct call
+            box["e"] = e
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(budget)
+    if "e" in box:
+        raise box["e"]
+    if "r" not in box:
+        print(f"[agent] {what} exceeded the {budget:.0f}s budget; falling back", file=sys.stderr, flush=True)
+    return box.get("r")
 
 NARRATE = """You are an enterprise analytics agent. The user asked: "{question}"
 You ran this query: {tokens}
@@ -300,7 +327,10 @@ class Agent:
             t0 = time.time()
             print(f"[agent] asking {self.provider.name} ({model}) to plan: {question}", file=sys.stderr, flush=True)
             try:
-                raw = self.provider.complete(self.system, question)
+                raw = _bounded(lambda: self.provider.complete(self.system, question),
+                               LLM_BUDGET, f"{self.provider.name} planning call")
+                if raw is None:
+                    raise TimeoutError(f"planning exceeded the {LLM_BUDGET:.0f}s budget")
                 print(f"[agent] planned in {time.time() - t0:.1f}s", file=sys.stderr, flush=True)
             except Exception as e:
                 print(f"[agent] {self.provider.name} planning call failed "
@@ -370,10 +400,12 @@ class Agent:
         if not isinstance(self.provider, HeuristicProvider):
             t0 = time.time()
             try:
-                text = self.provider.complete(
-                    "You write one-paragraph analytics answers.",
-                    NARRATE.format(question=question, tokens=tokens, columns=cols,
-                                   rows="\n".join(str(r) for r in shown) or "(no rows)"))
+                text = _bounded(
+                    lambda: self.provider.complete(
+                        "You write one-paragraph analytics answers.",
+                        NARRATE.format(question=question, tokens=tokens, columns=cols,
+                                       rows="\n".join(str(r) for r in shown) or "(no rows)")),
+                    LLM_BUDGET, f"{self.provider.name} narration call")
                 if text and text.strip():
                     print(f"[agent] narrated in {time.time() - t0:.1f}s", file=sys.stderr, flush=True)
                     return text.strip()
