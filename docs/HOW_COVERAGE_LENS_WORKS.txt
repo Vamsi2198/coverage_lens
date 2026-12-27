@@ -142,14 +142,12 @@ OBSERVED/VERIFIED into INCONCLUSIVE:
     only one period filter and no LAG/LEAD/window delta -> the comparison was
     never actually computed. Demoted to INCONCLUSIVE; fails the intent contract.
 
-  UNJOINED_BUCKET  (check only; does NOT change partitions)
-    When the scope touches dimensions (a grouping, or a filter on a non-measure
-    column), a fact-only probe (SUM of the measure with no dimension join) is
-    compared against S. If the fact total exceeds S by more than 0.5%, those
-    rows have NULL keys or unmatched joins and are hidden from the denominator
-    itself -> EXCLUDED leak that the INNER JOIN made invisible. With only
-    measure-column filters the same arithmetic would just restate the filter
-    complement, so the check stays silent. Medium severity.
+  UNJOINED / NULL-KEY ROWS
+    Rows whose dimension key is NULL or unmatched drop out of grouped answers.
+    They surface as the T-vs-G gap, classified NULL_OR_UNMATCHED_GROUP_KEY, in
+    the EXCLUDED partition. (A dedicated "fact total without joins" probe was
+    removed: it can't be expressed in the search-token grammar, and with no
+    filters it duplicates the denominator probe byte-for-byte.)
 
   NAMED_SCOPE values that are common English words ("a large table") are
   ignored, and the T-vs-G gap books with either sign so bottom-N cuts on

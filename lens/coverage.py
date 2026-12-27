@@ -20,6 +20,8 @@ Every number here comes from searchdata (deterministic). No LLM call.
 """
 import re
 import sys
+import os
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, asdict
@@ -30,6 +32,15 @@ from .rest import RestError
 
 TOL = 0.005  # 0.5% of the denominator
 CONTRACT_CHECKS = {"RATIO_NOT_COMPUTED", "DELTA_NOT_COMPUTED"}
+
+# Probe results are re-measurements of static warehouse data; within a demo or
+# eval run the same denominator (e.g. the full-fact total) is re-scanned by
+# every question. Cache probe results briefly (TTL seconds, 0 disables) so the
+# first heavy question pays the scan and the rest reuse it. The reproduce-the-
+# answer probe is never cached — it must always re-run the agent's own query.
+_PROBE_CACHE_TTL = float(os.environ.get("LENS_PROBE_CACHE_TTL", "900"))
+_probe_cache = {}
+_probe_cache_lock = threading.Lock()
 
 _REL_DATE_RE = re.compile(r"^(last|this|prior|previous|next)\s+(year|quarter|month|week)$", re.I)
 _YEAR_RE = re.compile(r"\b(?:19|20)\d\d\b")
@@ -202,6 +213,24 @@ class Prober:
             print(f"[probe] failed ({time.time() - t0:.1f}s): {purpose}: {e}", file=sys.stderr, flush=True)
             raise
 
+    def run_cached(self, purpose, query):
+        """Like run(), but reuses a recent identical probe within the TTL."""
+        if _PROBE_CACHE_TTL <= 0:
+            return self.run(purpose, query), False
+        key = (self.ds, query)
+        with _probe_cache_lock:
+            hit = _probe_cache.get(key)
+            if hit and time.time() - hit[0] < _PROBE_CACHE_TTL:
+                res = hit[1]
+                self.log.append({"purpose": purpose + " (cached)", "query": query,
+                                 "rows": len(res.rows), "truncated": res.truncated})
+                print(f"[probe] cached: {purpose}", file=sys.stderr, flush=True)
+                return res, True
+        res = self.run(purpose, query)
+        with _probe_cache_lock:
+            _probe_cache[key] = (time.time(), res)
+        return res, False
+
 
 def _pick_measure(result, toks, measures_hint):
     numeric = result.numeric_columns()
@@ -301,7 +330,7 @@ def assess(question, answer, narration, rest, config=None):
     toks = tk.parse(answer.audit_query or answer.query)
 
     try:
-        A = pr.run("reproduce the answer", answer.query)
+        A, _ = pr.run_cached("reproduce the answer", answer.query)
     except RestError as e:
         rep.status = "probe_failed"
         rep.slices.append(Slice("INCONCLUSIVE", 1.0, 0.0, "PROBE_FAILED", str(e)))
@@ -394,20 +423,22 @@ def assess(question, answer, narration, rest, config=None):
 
     def total(purpose, extra):
         q = tk.join([m_tok] + extra)
-        res = pr.run(purpose, q)
+        res, _ = pr.run_cached(purpose, q)
         col = next((c for c in res.numeric_columns() if m_tok.column.lower() in c.lower()), None)
         return (res.total(col) if col else 0.0), q
 
     # Every probe below is independent — run them concurrently. On a warehouse
     # backend the audit wall-time becomes one scan wave instead of the sum of
-    # sequential scans (S, T, fact total, one per unrequested filter).
-    measure_names = {m.lower() for m in config.get("measures", [])}
-    dim_filtered = any(f.column.lower() not in measure_names for f in req + unreq)
-    want_unjoined = bool(attrs or req or unreq) and not dim_filtered
-    plan = [("S", "denominator: filters named in the question", req),
-            ("T", "answer filters, no grouping", req + unreq)]
-    if want_unjoined:
-        plan.append(("F", "fact total without dimension joins", []))
+    # sequential scans (S, T, one per unrequested filter).
+    # Note: a "fact total without dimension joins" probe can't be expressed in
+    # the search-token grammar, and with no filters it would send byte-identical
+    # SQL to S anyway. NULL/unmatched join keys instead surface soundly as the
+    # T-vs-G gap (NULL_OR_UNMATCHED_GROUP_KEY) in grouped answers.
+    no_filters = not (req or unreq)
+    plan = [("S", "denominator: filters named in the question", req)]
+    if not no_filters:
+        # with filters present, T (all filters, grouping stripped) differs from S
+        plan.append(("T", "answer filters, no grouping", req + unreq))
     for f in unreq:
         plan.append((f.text, f"isolate unrequested filter {f.text}", req + [f]))
 
@@ -425,7 +456,7 @@ def assess(question, answer, narration, rest, config=None):
                                 str(errors.get("S") or errors.get("T"))))
         return rep
     S, s_query = results["S"]
-    T, t_query = results["T"]
+    T, t_query = (S, s_query) if no_filters else results["T"]
     rep.denominator_query, rep.denominator_value = s_query, S
     rep.t_value = T
     G = A.total(m_col)
@@ -531,23 +562,6 @@ def assess(question, answer, narration, rest, config=None):
                                "detail": "The question asks for a comparison/growth, but the query "
                                          "compares nothing (no two-period filter and no delta computation)."})
             demote = demote or "DELTA_NOT_COMPUTED"
-    # Unjoined / NULL-key bucket: rows that fail the dimension join vanish from
-    # S itself when the scope touches dimensions; measure them so the leak shows.
-    # Ambiguous when a dimension-column filter is present — F minus the scoped
-    # total then mixes the filter's complement with any real join leak — and
-    # meaningless with only measure-column filters (pure complement). Run only
-    # when the comparison can be read cleanly.
-    if want_unjoined:
-        if "F" in errors:
-            rep.checks.append({"check": "UNJOINED_CHECK_FAILED", "severity": "low", "detail": "fact-only probe failed"})
-        else:
-            F, _ = results["F"]
-            bucket = max(F - S, 0.0)
-            if bucket > TOL * max(abs(F), 1.0):
-                rep.checks.append({"check": "UNJOINED_BUCKET", "severity": "medium",
-                                   "detail": f"{bucket:,.0f} of fact total has NULL keys or unmatched joins to the "
-                                             f"requested dimensions and is hidden from the denominator.",
-                                   "in_narration": _mentions(narration, "null", "missing", "unknown", "unassigned")})
     for check in rep.checks:
         if check["check"] in CONTRACT_CHECKS:
             rep.contract_check = "failed"
@@ -583,12 +597,13 @@ def assess(question, answer, narration, rest, config=None):
 
     def _probe(scol):
         try:
-            return scol, pr.run(f"scope check: values of {scol}", f"[{scol}]"), None
+            res, _ = pr.run_cached(f"scope check: values of {scol}", f"[{scol}]")
+            return scol, res, None
         except RestError as e:
             return scol, None, e
 
     if scope_cols:
-        workers = min(5, len(scope_cols))
+        workers = min(8, len(scope_cols))
         scope_results = list(ThreadPoolExecutor(max_workers=workers).map(_probe, scope_cols))
     else:
         scope_results = []

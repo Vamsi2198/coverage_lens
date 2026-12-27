@@ -58,6 +58,11 @@ class TestEngineEquivalence(unittest.TestCase):
 
 
 class TestAgent(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import lens.coverage
+        lens.coverage._PROBE_CACHE_TTL = 0  # stateful stubs must see every probe
+
     def test_heuristic_plans_parse(self):
         a = Agent(Engine(), HeuristicProvider(Engine()))
         for q in ["What was revenue by region?", "Top 5 products by revenue in 2025",
@@ -156,15 +161,11 @@ class TestAgent(unittest.TestCase):
         self.assertEqual(fixed[0], 'SELECT d1."I_CATEGORY" FROM ITEM d1')
         self.assertEqual(agent.last_audit_query, "[cs sales price] [i category]")
 
-    def test_contract_status_and_unjoined_bucket(self):
+    def test_contract_status_and_no_fact_only_probe(self):
         from lens.spotter import Answer
         from lens.coverage import assess
 
         class BucketRest:
-            def __init__(self):
-                self.fact_calls = 0  # S, then T, then the fact-only probe all
-                                     # send "[cs sales price]" — simulate the
-                                     # engine's join-vs-no-join by call order
             def searchdata(self, query, ds):
                 if query.startswith("SELECT"):
                     return type("R", (), {"rows": [["Sports", 130.0]],
@@ -172,19 +173,12 @@ class TestAgent(unittest.TestCase):
                                           "truncated": False,
                                           "numeric_columns": lambda s: ["cs sales price"],
                                           "total": lambda s, c: 130.0})()
-                if query.strip() == "[cs sales price]":
-                    self.fact_calls += 1
-                    val = 150.0 if self.fact_calls >= 3 else 130.0
-                else:
-                    val = 130.0
-                return type("R", (), {"rows": [[val]], "columns": ["total cs sales price"],
+                return type("R", (), {"rows": [[130.0]], "columns": ["total cs sales price"],
                                       "truncated": False,
                                       "numeric_columns": lambda s: ["total cs sales price"],
-                                      "total": lambda s, c: val})()
+                                      "total": lambda s, c: 130.0})()
 
         cfg = {"measures": ["cs sales price"], "scope_columns": []}
-        # pure grouping, no filters: fact total (150) exceeds the joined scoped
-        # total (130) -> the difference is a genuine unjoined/NULL-key leak
         sql = ('SELECT SUM(CS_SALES_PRICE) AS "cs sales price" FROM CATALOG_SALES f '
                'JOIN ITEM d ON f.CS_ITEM_SK = d.I_ITEM_SK GROUP BY d.I_CATEGORY')
         rep = assess("What was cs sales price by i category?",
@@ -192,15 +186,12 @@ class TestAgent(unittest.TestCase):
                      "Sports sales were $130.", BucketRest(), cfg)
         self.assertEqual(rep.intent, "SCALAR_AGGREGATE")
         self.assertEqual(rep.contract_check, "ok")
-        checks = {c["check"]: c for c in rep.checks}
-        self.assertIn("UNJOINED_BUCKET", checks)
         self.assertEqual(rep.partition_totals()["OBSERVED"], 1.0)
-        # a dimension-column filter contaminates the same arithmetic (the gap
-        # then mixes the filter complement with any join leak) -> stay silent
-        rep2 = assess("What was total cs sales price for Sports?",
-                      Answer(query=sql, audit_query="[cs sales price] [i category] = 'Sports'"),
-                      "Sports sales were $130.", BucketRest(), cfg)
-        self.assertNotIn("UNJOINED_BUCKET", {c["check"] for c in rep2.checks})
+        # the join-free "fact total" probe can't be expressed in the token
+        # grammar (and would duplicate S with no filters) — it must not run;
+        # join leaks surface via the T-vs-G gap in grouped answers instead
+        self.assertNotIn("UNJOINED_BUCKET", {c["check"] for c in rep.checks})
+        self.assertFalse(any("fact total" in p["purpose"] for p in rep.probes))
 
     def test_comparison_with_in_clause_passes_contract(self):
         from lens.spotter import Answer
@@ -440,6 +431,24 @@ class TestLensOnLiveBackend(unittest.TestCase):
         r = self.lens.ask("Total revenue in 2025")
         self.assertEqual(r["status"], "ok")
         self.assertGreater(r["partitions"]["VERIFIED"], 0.9)  # anchor reconciles
+
+    def test_concurrent_asks_dont_block_each_other(self):
+        import threading
+        out = {}
+
+        def work(k, q):
+            out[k] = self.lens.ask(q)
+
+        qs = ["Total revenue in 2025", "What was revenue by region?"]
+        ts = [threading.Thread(target=work, args=(k, q)) for k, q in enumerate(qs)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        self.assertEqual(out[0]["status"], "ok")
+        self.assertEqual(out[1]["status"], "ok")
+        self.assertGreater(out[0]["partitions"]["VERIFIED"], 0.9)
+        self.assertIn("UNREQUESTED_FILTER", {s["cause"] for s in out[1]["slices"]})
 
     def test_ask_catches_unrequested_filters(self):
         r = self.lens.ask("What was revenue by region?")

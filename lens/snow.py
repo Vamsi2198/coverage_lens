@@ -67,7 +67,7 @@ class SnowflakeREST:
             e.get("SNOWFLAKE_PRIVATE_KEY", "") or (default_key if os.path.exists(default_key) else ""))
         self.auth = (e.get("SNOWFLAKE_AUTH", "") or "").lower()
         self.use_key = bool(self.private_key) and (not self.password or self.auth in ("key", "keypair", "jwt"))
-        self.timeout = int(timeout if timeout is not None else e.get("LENS_HTTP_TIMEOUT", "600"))
+        self.timeout = int(timeout if timeout is not None else e.get("LENS_HTTP_TIMEOUT", "1800"))
         if not (self.account and self.user and (self.password or self.private_key)):
             raise SnowError("Set SNOWFLAKE_ACCOUNT and SNOWFLAKE_USER, plus either "
                             "SNOWFLAKE_PASSWORD or a private key file.")
@@ -219,13 +219,21 @@ class SnowflakeREST:
                                      headers={**self._base_headers(), "Authorization": self._token_header(),
                                               "X-Snowflake-Authorization-Token-Type": "KEYPAIR_JWT"},
                                      method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                resp = json.loads(r.read().decode("utf-8", "replace"))
-        except urllib.error.HTTPError as e:
-            raise SnowError(f"HTTP {e.code}: {e.read().decode('utf-8', 'replace')[:400]}") from None
-        except urllib.error.URLError as e:
-            raise SnowError(f"Cannot reach Snowflake at {self.host}: {e.reason}") from None
+        resp = None
+        for attempt in range(4):  # the gateway sometimes 408s a submission under load
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                    resp = json.loads(r.read().decode("utf-8", "replace"))
+                break
+            except urllib.error.HTTPError as e:
+                if e.code == 408 and attempt < 3:
+                    print(f"[snow] submission HTTP 408; retrying ({attempt + 1}/3)...",
+                          file=sys.stderr, flush=True)
+                    time.sleep(5)
+                    continue
+                raise SnowError(f"HTTP {e.code}: {e.read().decode('utf-8', 'replace')[:400]}") from None
+            except urllib.error.URLError as e:
+                raise SnowError(f"Cannot reach Snowflake at {self.host}: {e.reason}") from None
         poll_start = time.time()
         deadline = poll_start + self.timeout
         handle = resp.get("statementHandle")
@@ -244,10 +252,15 @@ class SnowflakeREST:
                     resp = json.loads(r.read().decode("utf-8", "replace"))
                 retries = 0
             except urllib.error.HTTPError as e:
-                body = e.read().decode("utf-8", "replace")
-                if e.code == 408 and "333334" in body:
-                    continue  # Snowflake's normal "still running" signal: keep polling to the deadline
-                if e.code in (408, 429, 500, 502, 503, 504):
+                if e.code == 408:
+                    # this gateway signals "statement still executing" as 408;
+                    # the handle stays valid, so keep polling to the deadline
+                    if time.time() - last_beat >= 20:
+                        last_beat = time.time()
+                        print(f"[snow] still running... {time.time() - poll_start:.0f}s elapsed",
+                              file=sys.stderr, flush=True)
+                    continue
+                if e.code in (429, 500, 502, 503, 504):
                     retries += 1
                     if retries > 10:
                         raise SnowError(
@@ -258,7 +271,7 @@ class SnowflakeREST:
                           file=sys.stderr, flush=True)
                     continue
                 raise SnowError(f"Snowflake status poll failed: HTTP {e.code}: "
-                                f"{body[:200]}") from None
+                                f"{e.read().decode('utf-8', 'replace')[:200]}") from None
             except urllib.error.URLError as e:
                 retries += 1
                 if retries > 10:

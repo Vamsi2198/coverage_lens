@@ -4,6 +4,7 @@ Speaks JSON-RPC 2.0 over POST, accepts either a JSON body or an SSE
 stream in response, and carries the Mcp-Session-Id header between calls.
 """
 import json
+import threading
 import urllib.error
 import urllib.request
 
@@ -21,6 +22,7 @@ class MCPClient:
         self.timeout = timeout
         self.session_id = None
         self._id = 0
+        self._id_lock = threading.Lock()  # ids must stay unique across threads
         self.server_info = None
 
     # -- transport -------------------------------------------------------
@@ -74,8 +76,10 @@ class MCPClient:
         return last
 
     def _rpc(self, method, params=None):
-        self._id += 1
-        msg = {"jsonrpc": "2.0", "id": self._id, "method": method}
+        with self._id_lock:
+            self._id += 1
+            rid = self._id
+        msg = {"jsonrpc": "2.0", "id": rid, "method": method}
         if params is not None:
             msg["params"] = params
         resp = self._post(msg)

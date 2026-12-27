@@ -172,6 +172,11 @@ class TestCoverageUnit(unittest.TestCase):
            "columns": ["cs sales price", "cs coupon amt", "cs net profit",
                        "cs order number", "i category", "cc class", "d year"]}
 
+    @classmethod
+    def setUpClass(cls):
+        import lens.coverage
+        lens.coverage._PROBE_CACHE_TTL = 0  # stub worlds differ per test; never share probes
+
     class R:
         def __init__(self, rows, columns):
             self.rows, self.columns, self.truncated = rows, columns, False

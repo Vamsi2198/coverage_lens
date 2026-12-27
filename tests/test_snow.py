@@ -61,9 +61,11 @@ class TestSnowflakeEngine(unittest.TestCase):
     def test_measures_and_scope_sniffed(self):
         # amount is the only real measure; ids, date parts and *_sk keys excluded
         self.assertEqual(self.eng.measures, ["AMOUNT"])
-        # scope columns come from the joined dims, not the fact; capped at 10
+        # scope columns come from the joined dims, not the fact; capped at 10;
+        # period columns (month) are date filters, not categorical scopes
         self.assertNotIn("region", self.eng.auto_config["scope_columns"])
-        self.assertIn("month", self.eng.auto_config["scope_columns"])
+        self.assertNotIn("month", self.eng.auto_config["scope_columns"])
+        self.assertIn("month", self.eng.auto_config["date_columns"])
         self.assertNotIn("order id", self.eng.auto_config["scope_columns"])
 
     def test_both_joins_registered(self):

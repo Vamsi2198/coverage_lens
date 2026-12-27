@@ -38,10 +38,10 @@
     "cc name",
     "cc street name",
     "d day name",
-    "d quarter name",
     "i product name",
     "cc street type",
-    "cc class"
+    "cc class",
+    "cc mkt class"
   ],
   "date_columns": [
     "d current month",

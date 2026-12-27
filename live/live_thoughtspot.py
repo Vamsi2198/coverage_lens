@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -40,6 +41,9 @@ from live.engine import QueryError, RECORD_LIMIT_DEFAULT  # noqa: E402
 ENGINE = _make_engine()
 AGENT = Agent(ENGINE)
 SESSIONS = {}
+# AGENT.last_audit_query is shared mutable state: capture it under this lock so
+# concurrent questions never read each other's audit spec.
+PLAN_LOCK = threading.Lock()
 
 TOOLS = ["create_analysis_session", "send_session_message", "get_session_updates",
          "create_dashboard", "search_objects", "list_orgs", "switch_org", "check_connectivity"]
@@ -66,13 +70,15 @@ def session_updates(sid, raw):
         result = ENGINE.search(query)
     except QueryError as e:
         if isinstance(query, str) and query.lstrip().upper().startswith("SELECT"):
-            repaired = AGENT.repair_sql(s["question"], query, str(e))
-            if not repaired:
-                raise  # surface the LLM's SQL error honestly instead of answering a different measure
+            repaired = None
+            with PLAN_LOCK:
+                repaired = AGENT.repair_sql(s["question"], query, str(e))
+                if not repaired:
+                    raise  # surface the LLM's SQL error honestly instead of answering a different measure
+                query, title = repaired
+                s["plan"] = (query, title)
+                s["audit_query"] = getattr(AGENT, "last_audit_query", "")
             print(f"[agent] SQL failed ({str(e)[:100]}); retrying with repaired SQL...", file=sys.stderr, flush=True)
-            query, title = repaired
-            s["plan"] = (query, title)
-            s["audit_query"] = getattr(AGENT, "last_audit_query", "")
             result = ENGINE.search(query)
         else:
             print(f"[agent] answer query failed ({e}); trying fallback measure", file=sys.stderr, flush=True)
@@ -115,8 +121,9 @@ def call_tool(name, args, raw):
     if name == "send_session_message":
         s = SESSIONS[args["analytical_session_id"]]
         s["question"] = args["message"]
-        s["plan"] = AGENT.plan(args["message"])  # the LLM call happens here
-        s["audit_query"] = getattr(AGENT, "last_audit_query", "")
+        with PLAN_LOCK:  # keep last_audit_query paired with the plan it belongs to
+            s["plan"] = AGENT.plan(args["message"])  # the LLM call happens here
+            s["audit_query"] = getattr(AGENT, "last_audit_query", "")
         s["polls"] = 0
         return {"success": True}
     if name == "get_session_updates":

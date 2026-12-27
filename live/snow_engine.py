@@ -103,9 +103,13 @@ class SnowflakeEngine:
                                   for t in order}}
 
         def _junk_scope(c):
+            # periods and calendar switches are filters, not categorical scopes —
+            # listing their distinct values just burns probes (d_date -> 5000 rows)
             cl = c.lower()
             return ("current" in cl or cl.startswith("is_") or cl.endswith("_flag")
-                    or cl.endswith("_indicator"))
+                    or cl.endswith("_indicator")
+                    or any(k in cl.split("_") for k in
+                           ("date", "year", "quarter", "month", "week", "holiday", "weekend")))
 
         scope_set = {c.replace("_", " ").lower() for j in self.joins
                      for c, ty in self.sf_columns.get(j["table"], {}).items()

@@ -2,7 +2,6 @@
 import json
 import os
 import sys
-import threading
 import time
 from collections import Counter
 
@@ -24,7 +23,7 @@ class Settings:
         self.api_version = e.get("TS_MCP_API_VERSION", "2026-05-01")
         self.raw = e.get("TS_MCP_RAW", "1") == "1"
         self.data_source_id = e.get("TS_DATA_SOURCE_ID", "")
-        self.timeout = int(e.get("LENS_HTTP_TIMEOUT", "600"))
+        self.timeout = int(e.get("LENS_HTTP_TIMEOUT", "1800"))
         cfg_path = e.get("LENS_CONFIG", "")
         self.config = {}
         if cfg_path and os.path.exists(cfg_path):
@@ -67,13 +66,14 @@ class Lens:
             timeout=settings.timeout,
         )
         self.mcp.initialize()
+        # One SpotterSession per Lens, but sessions are independent per ask and
+        # the MCP client is thread-safe — questions may run concurrently, so a
+        # slow scan on one never blocks the others.
         self.spotter = SpotterSession(self.mcp)
-        self._lock = threading.Lock()  # one Spotter conversation at a time on this client
 
     def ask(self, question, data_source_id=None):
         ds = data_source_id or self.s.data_source_id or None
-        with self._lock:
-            return self._ask(question, ds)
+        return self._ask(question, ds)
 
     def _ask(self, question, ds):
         tr = self.spotter.ask(question, data_source_id=ds)
